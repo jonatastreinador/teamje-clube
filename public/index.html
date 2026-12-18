@@ -14860,7 +14860,7 @@ function dietGerarPDFNavegador(diet) {
 
   var toolbar = '<div id="toolbar">'
     // ── Ações principais
-    +'<button id="btn-print" onclick="window.print()">&#128424; Salvar PDF</button>'
+    +'<button id="btn-print" onclick="(window.opener&&window.opener.__jeDietPdf)?window.opener.__jeDietPdf(window):window.print()">&#128424; Salvar PDF</button>'
     +'<button id="btn-close" onclick="window.close()">&#10005; Fechar</button>'
     +'<div class="tb-sep"></div>'
     // ── Desfazer / Refazer
@@ -17342,6 +17342,7 @@ function enumerate(){
   MAPS.forEach(function(m){ var o=mapObj(m); Object.keys(o).forEach(function(k){ if(o[k]===undefined||o[k]===null) return; out['map|'+m.n+':'+k]={kind:'map',rid:m.n+':'+k,map:m,key:k}; }); });
   return out;
 }
+function histW(v){ if(Array.isArray(v)) return v.filter(function(x){ return x && (x.role==='user'||x.role==='result'); }).length; return v?1:0; }
 function mapObj(m){ if(m.glob){ var g=G(m.glob); return (g&&typeof g==='object')?g:{}; } try{ var o=JSON.parse(lsGet(m.ls)||'{}'); return (o&&typeof o==='object')?o:{}; }catch(e){ return {}; } }
 function mapSet(m,k,v){ // grava (v!==undefined) ou remove (v===undefined) uma chave do mapa, na memória e no armazenamento
   if(m.glob){ var g=G(m.glob); if(!g||typeof g!=='object'){ g={}; window[m.glob]=g; } if(v===undefined) delete g[k]; else g[k]=v; return; }
@@ -17368,7 +17369,14 @@ function scan(){
     }
     r.hash=h; changed.push(r);
   });
-  Object.keys(meta.h).forEach(function(k){ if(!cur[k] && k.indexOf('kv|')!==0) gone.push(k); });
+  Object.keys(meta.h).forEach(function(k){
+    if(cur[k] || k.indexOf('kv|')===0) return;
+    if(k.indexOf('map|')===0){                                    // históricos: só apaga na nuvem se também sumiu da memória do app
+      var rid=k.slice(4), mm=null; MAPS.forEach(function(m){ if(rid.indexOf(m.n+':')===0) mm=m; });
+      if(mm && mm.mem){ var mem=window[mm.mem], mk=rid.slice(mm.n.length+1); if(mem && mem[mk]!==undefined) return; }
+    }
+    gone.push(k);
+  });
   return {changed:changed, gone:gone, cur:cur};
 }
 
@@ -17423,8 +17431,14 @@ function applyRow(row, cur){
     var mm=null; MAPS.forEach(function(m){ if(row.rid.indexOf(m.n+':')===0) mm=m; }); if(!mm) return false;
     var mk=row.rid.slice(mm.n.length+1), mcu=(meta.u&&meta.u[key])||0;
     if(row.deleted){ if(local && mcu<=ru){ mapSet(mm,mk,undefined); delete meta.h[key]; return true; } return false; }
-    if(local && mcu>=remoteU) return false;
-    var mv=row.data && row.data.v; mapSet(mm,mk,mv);
+    var mv=row.data && row.data.v;
+    if(local && mm.mem){                                         // históricos: nunca troca um histórico de verdade por uma conversa vazia
+      var lv=valueOf(local), ln=histW(lv), rn=histW(mv);
+      if(rn>0 && ln===0){ /* remoto tem histórico, local só a saudação: usa o remoto */ }
+      else if(ln>0 && rn===0){ meta.u=meta.u||{}; meta.u[key]=Math.max(mcu,remoteU)+1; delete meta.h[key]; return false; } // mantém o local e reenvia
+      else if(mcu>=remoteU) return false;
+    } else if(local && mcu>=remoteU) return false;
+    mapSet(mm,mk,mv);
     meta.u=meta.u||{}; meta.u[key]=remoteU; meta.h[key]=hash(ser({v:mv})); return true;
   }
   if(row.kind==='kv'){
@@ -17645,6 +17659,108 @@ if(HAS_DOM){
   window.addEventListener('load',function(){ mountUI(); setTimeout(start,800); });
 }
 window.__jeSync={stamp:function(){ scan(); saveMeta(); },enumerate:enumerate,scan:scan,pull:pull,push:push,syncNow:syncNow,_setClient:function(c,s){client=c;session=s;},_meta:function(){return meta;},hash:hash,applyRow:applyRow};
+})();
+
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v87 — Celular: Dietas/Postural em tela cheia (lista ↔ conversa) e PDF da dieta que baixa/compartilha no celular
+// ═══════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+function isMobile(){ return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && window.matchMedia('(max-width:900px)').matches); }
+
+// ── Layout lista ↔ conversa ──
+var css=document.createElement('style');
+css.textContent=[
+'@media(max-width:820px){',
+' #page-dietas.active,#page-postural.active{padding:10px 10px 12px!important;height:calc(100dvh - 64px)!important}',
+' #page-dietas.active>div:first-child,#page-postural.active>div:first-child{padding-bottom:8px!important}',
+' .diet-layout,.post-layout{grid-template-columns:1fr!important}',
+' .diet-sidebar,.post-sidebar{max-height:none!important;border-right:none!important;border-bottom:none!important;min-height:0}',
+' .diet-layout:not(.m87-chat) .diet-chat,.post-layout:not(.m87-chat) .post-chat{display:none!important}',
+' .diet-layout.m87-chat .diet-sidebar,.post-layout.m87-chat .post-sidebar{display:none!important}',
+' .m87-back{display:inline-flex!important}',
+' body:has(#page-dietas.active) #fab-task,body:has(#page-postural.active) #fab-task{display:none!important}',
+' #page-dietas.active>div:first-child p,#page-postural.active>div:first-child p{display:none!important}',
+' .diet-chat-header,.post-chat-header{flex-wrap:wrap!important;gap:8px!important;padding:10px 12px!important}',
+' .diet-chat-actions,.post-chat-actions{width:100%!important;display:flex!important;gap:6px!important;flex-wrap:wrap!important;margin-left:0!important}',
+' .diet-chat-actions .btn,.post-chat-actions .btn{flex:1 1 auto}',
+'}',
+'.m87-back{display:none;align-items:center;gap:4px;background:var(--card);border:1px solid var(--border);color:var(--txt2);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;margin-right:8px;flex-shrink:0}'
+].join('\n');
+document.head.appendChild(css);
+
+function addBack(headerSel, layoutSel){
+  var h=document.querySelector(headerSel); if(!h || h.querySelector('.m87-back')) return;
+  var b=document.createElement('button'); b.className='m87-back'; b.type='button'; b.textContent='← Alunos';
+  b.onclick=function(){ var l=document.querySelector(layoutSel); if(l) l.classList.remove('m87-chat'); };
+  h.insertBefore(b,h.firstChild);
+}
+function wrapSelect(fnName, headerSel, layoutSel){
+  var orig=window[fnName]; if(typeof orig!=='function') return;
+  window[fnName]=function(){
+    var r=orig.apply(this,arguments);
+    try{ addBack(headerSel,layoutSel); var l=document.querySelector(layoutSel); if(l) l.classList.add('m87-chat'); }catch(e){}
+    return r;
+  };
+}
+wrapSelect('dietSelectStudent','.diet-chat-header','.diet-layout');
+wrapSelect('postSelectStudent','.post-chat-header','.post-layout');
+
+// ── PDF da dieta no celular ──
+function loadScript(src){ return new Promise(function(ok,err){
+  var s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=function(){ err(new Error('Sem internet para gerar o PDF')); }; document.head.appendChild(s);
+}); }
+window.__jeDietPdf=async function(win){
+  if(!isMobile()){ win.print(); return; }
+  var d=win.document, btn=d.getElementById('btn-print'), label=btn?btn.innerHTML:'', frame=null;
+  var name=(d.title||'Dieta').replace(/[—–]/g,'-').replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,' ').trim()+'.pdf';
+  try{
+    if(btn){ btn.disabled=true; btn.textContent='⏳ Gerando PDF...'; }
+    if(!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if(!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    var ae=d.activeElement; if(ae&&ae.blur) ae.blur();
+    // copia o documento editado para um quadro escondido neste app (o gerador não funciona direto na janela do editor)
+    frame=document.createElement('iframe'); frame.setAttribute('aria-hidden','true');
+    frame.style.cssText='position:fixed;left:-30000px;top:0;width:1100px;height:1600px;border:0;visibility:hidden';
+    document.body.appendChild(frame);
+    var fd=frame.contentDocument; fd.open(); fd.write('<!DOCTYPE html>'+d.documentElement.outerHTML); fd.close();
+    try{ await Promise.race([fd.fonts?fd.fonts.ready:Promise.resolve(), new Promise(function(r){ setTimeout(r,2500); })]); }catch(e){}
+    await new Promise(function(r){ setTimeout(r,300); });
+    var tb=fd.getElementById('toolbar'); if(tb) tb.style.display='none';
+    var pages=fd.querySelectorAll('.page'); if(!pages.length) throw new Error('Nada para exportar');
+    var pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'}), first=true;
+    for(var i=0;i<pages.length;i++){
+      var pg=pages[i]; pg.style.margin='0'; pg.style.boxShadow='none';
+      var cv=await window.html2canvas(pg,{scale:2,backgroundColor:'#ffffff',useCORS:true,windowWidth:1100,logging:false});
+      var pageHpx=Math.round(cv.width*297/210), y=0;
+      while(y<cv.height-4){
+        var h=Math.min(pageHpx,cv.height-y), part=document.createElement('canvas'); part.width=cv.width; part.height=pageHpx;
+        var cx=part.getContext('2d'); cx.fillStyle='#ffffff'; cx.fillRect(0,0,part.width,part.height);
+        cx.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);
+        if(!first) pdf.addPage(); first=false;
+        pdf.addImage(part.toDataURL('image/jpeg',0.92),'JPEG',0,0,210,297);
+        y+=h;
+      }
+    }
+    frame.remove(); frame=null;
+    var blob=pdf.output('blob');
+    var file; try{ file=new win.File([blob],name,{type:'application/pdf'}); }catch(e){ file=new File([blob],name,{type:'application/pdf'}); }
+    var url=URL.createObjectURL(blob);
+    var entregar=function(){
+      var nav=win.navigator;
+      if(nav.canShare && nav.canShare({files:[file]})){ nav.share({files:[file],title:name}).catch(function(){}); return; }
+      var a=d.createElement('a'); a.href=url; a.download=name; d.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); },1500);
+    };
+    if(btn){ btn.disabled=false; btn.innerHTML='📤 Salvar / Compartilhar PDF'; btn.onclick=entregar; }
+    try{ var nv=win.navigator; if(nv.canShare && nv.canShare({files:[file]})) await nv.share({files:[file],title:name}); else entregar(); }catch(e){ /* sem gesto: o botão fica pronto para tocar */ }
+  }catch(e){
+    if(frame) try{ frame.remove(); }catch(x){}
+    if(btn){ btn.disabled=false; btn.innerHTML=label; }
+    win.alert('Não foi possível gerar o PDF: '+((e&&e.message)||e));
+  }
+};
 })();
 
 </script>
