@@ -16866,6 +16866,8 @@ function tarefasDesejadas(){
   return w;
 }
 
+var AUTO_TIPOS=['treino-vencer','montar-treino','sem-app','renovacao'];
+function autoTaskId(w){ return 1000000000 + (+w.studentId||0)*10 + Math.max(0,AUTO_TIPOS.indexOf(w.autoType)); }
 function syncAutoTasks(){
   if(typeof tasks==='undefined' || !Array.isArray(tasks)) return false;
   var want = tarefasDesejadas(), changed=false, keep=[], seen={};
@@ -16876,13 +16878,14 @@ function syncAutoTasks(){
     if(!w || seen[k]){ changed=true; return; }            // situação acabou → some (e pode voltar nova no futuro)
     seen[k]=1;
     if(t.ref!==w.ref){ changed=true; return; }              // situação nova → recria pendente
+    var did=autoTaskId(w); if(t.id!==did){ t.id=did; changed=true; } // mesmo id em todos os aparelhos (sync)
     ['titulo','obs','data','urgencia','msg','cat'].forEach(function(f){ if(t[f]!==w[f]){ t[f]=w[f]; } });
     keep.push(t);
   });
   Object.keys(want).forEach(function(k){
     if(seen[k] && keep.some(function(t){ return t.autoType+':'+t.studentId===k; })) return;
     var w = want[k]; changed=true;
-    keep.push({id:nextTaskId++,titulo:w.titulo,cat:w.cat,data:w.data,studentId:w.studentId,obs:w.obs,msg:w.msg||'',done:false,
+    keep.push({id:autoTaskId(w),titulo:w.titulo,cat:w.cat,data:w.data,studentId:w.studentId,obs:w.obs,msg:w.msg||'',done:false,
                createdAt:today(),autoType:w.autoType,ref:w.ref,urgencia:w.urgencia});
   });
   if(changed){ tasks.length=0; keep.forEach(function(t){ tasks.push(t); }); try{ JE_save(); }catch(e){} }
@@ -17392,7 +17395,7 @@ async function push(){
 }
 
 // ── Pull ────────────────────────────────────────────────────
-function maxId(arr){ return arr.reduce(function(m,o){ return Math.max(m,+o.id||0); },0); }
+function maxId(arr){ return arr.reduce(function(m,o){ return (o&&o.autoType)?m:Math.max(m,+o.id||0); },0); }
 function applyRow(row, cur){
   var key=row.kind+'|'+row.rid, local=cur[key], remoteU=(row.data&&row.data._u)||0, ru=Date.parse(row.updated_at)||0, changed=false;
   if(row.deleted){
@@ -17429,15 +17432,26 @@ function applyRow(row, cur){
 }
 async function pull(){
   scan(); saveMeta();
-  var cur=enumerate(), touched=0, from=meta.lastPull||null, guard=0;
-  while(guard++<200){
-    var q=client.from(TABLE).select('kind,rid,data,deleted,updated_at').eq('user_id',session.user.id).order('updated_at',{ascending:true}).limit(60);
-    if(from) q=q.gt('updated_at',from);
+  if(meta.pv!==3){ meta.pv=3; meta.lastPull=null; meta.lastPullK=[]; }   // refaz a leitura completa uma vez
+  var cur=enumerate(), touched=0, from=meta.lastPull||null, atK=(meta.lastPullK||[]).slice(), guard=0;
+  while(guard++<500){
+    var skip={}; atK.forEach(function(k){ skip[k]=1; });
+    var q=client.from(TABLE).select('kind,rid,data,deleted,updated_at').eq('user_id',session.user.id)
+      .order('updated_at',{ascending:true}).order('kind',{ascending:true}).order('rid',{ascending:true});
+    if(from) q=q.gte('updated_at',from);
+    var want=(from?atK.length:0)+60; q=q.range(0,want-1);
     var res=await q; if(res.error) throw res.error;
-    var rows=res.data||[]; if(!rows.length) break;
-    rows.forEach(function(row){ if(applyRow(row,cur)) touched++; if(!from||row.updated_at>from) from=row.updated_at; cur=enumerate(); });
-    meta.lastPull=from; saveMeta();
-    if(rows.length<60) break;
+    var rows=res.data||[], fresh=0;
+    rows.forEach(function(row){
+      var key=row.kind+'|'+row.rid;
+      if(row.updated_at===from && skip[key]) return;          // já lido neste mesmo instante
+      fresh++;
+      if(applyRow(row,cur)) touched++;
+      if(row.updated_at===from) atK.push(key); else { from=row.updated_at; atK=[key]; }
+      cur=enumerate();
+    });
+    meta.lastPull=from; meta.lastPullK=atK; saveMeta();
+    if(!fresh || rows.length<want) break;
   }
   if(touched){
     var N=G('students'); if(Array.isArray(N)) window.nextId=Math.max(+G('nextId')||1, maxId(N)+1);
@@ -17470,7 +17484,7 @@ async function firstJoin(){
     if(!join){
       try{ if(typeof JE_exportBackup==='function') JE_exportBackup(); }catch(e){}
       ['students','tasks','leads'].forEach(function(n){ if(Array.isArray(G(n))) G(n).length=0; });
-      meta.h={}; meta.lastPull=null;
+      meta.h={}; meta.lastPull=null; meta.lastPullK=[];
     }
   }
   meta.joined=true; saveMeta();
@@ -17530,6 +17544,24 @@ window.je87SyncLogin=async function(modo){
 };
 window.je87SyncLogout=async function(){ try{ if(chan) client.removeChannel(chan); await client.auth.signOut(); }catch(e){} session=null; chan=null; setStatus('off','Não conectado'); };
 window.je87SyncNow=function(){ syncNow(); };
+// ── Login único: a tela de entrada do sistema também conecta a nuvem ──
+function autoLoginFromAppScreen(){
+  if(session) return;
+  var em=((document.getElementById('em')||{}).value||'').trim(), pw=(document.getElementById('pw')||{}).value||'';
+  if(!em || pw.length<6 || em.indexOf('@')<0) return;
+  client=client||getClient(); if(!client) return;
+  client.auth.signInWithPassword({email:em,password:pw}).then(function(r){
+    if(r.error || !r.data || !r.data.session) return;
+    session=r.data.session; subscribe(); syncNow();
+    if(!poll){ poll=setInterval(function(){ if(document.visibilityState==='visible') syncNow(); }, 60000); }
+    paintCard(); showToast('Nuvem conectada ☁️ — seus dados ficam iguais no PC e no celular','success');
+  }).catch(function(){});
+}
+if(HAS_DOM){
+  var lb=document.getElementById('lbtn'); if(lb) lb.addEventListener('click', function(){ setTimeout(autoLoginFromAppScreen,0); });
+  document.addEventListener('keydown', function(e){ var l=document.getElementById('login'); if(e.key==='Enter' && l && l.style.display!=='none') setTimeout(autoLoginFromAppScreen,0); });
+}
+
 
 // ── UI ──────────────────────────────────────────────────────
 function paintDot(){

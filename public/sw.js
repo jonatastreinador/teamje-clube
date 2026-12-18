@@ -3,7 +3,7 @@
    - /api/* e Supabase: nunca passam pelo cache (dados e chave de API ficam fora)
    - ícones/manifest: cache primeiro
    - fontes/CDN (Google Fonts, cdnjs): cache com revalidação em segundo plano */
-var VERSION = 'teamje-v87-2';
+var VERSION = 'teamje-v87-3';
 var SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 var CDN = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net'];
 
