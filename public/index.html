@@ -17047,8 +17047,17 @@ function renderPlanoTab(s){
   var formas=['Pix','Cartão','Dinheiro','Outro'];
   var h = '<div style="font-size:12px;color:var(--txt2);margin-bottom:12px">Cada aluno pode ter plano e valor próprios. Renovar cria um novo registro — os anteriores ficam no histórico.</div>'
    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">'
-   + inp('pl87-nome','Nome do plano',v.nome,'text','ex: Trimestral Premium')
-   + inp('pl87-valor','Valor (R$)',v.valor,'number')
+   + (function(){
+       var tipos=Object.keys(window.PLAN_PRICES||{}), isFix=tipos.indexOf(v.nome)>-1, tipo=isFix?v.nome:(v.nome?'Outro':(tipos[0]||'Outro'));
+       var fixo=isFix?+PLAN_PRICES[v.nome]:null, custom=!!v.precoPersonalizado || (isFix && v.valor!=null && v.valor!=='' && +v.valor!==fixo) || tipo==='Outro';
+       var val=(v.valor!=null&&v.valor!=='')?v.valor:(fixo!=null?fixo:'');
+       return '<div class="fgroup" style="margin:0"><label>Plano</label><select id="pl87-tipo" onchange="je87PlTipo()">'
+         + tipos.map(function(t){ return '<option value="'+esc(t)+'"'+(t===tipo?' selected':'')+'>'+esc(t)+' — '+money(PLAN_PRICES[t])+'</option>'; }).join('')
+         + '<option value="Outro"'+(tipo==='Outro'?' selected':'')+'>Outro (nome livre)</option></select></div>'
+         + '<div class="fgroup" id="pl87-nome-wrap" style="margin:0;'+(tipo==='Outro'?'':'display:none')+'"><label>Nome do plano</label><input id="pl87-nome" type="text" value="'+esc(tipo==='Outro'?(v.nome||''):tipo)+'" placeholder="ex: Trimestral Premium"></div>'
+         + '<div class="fgroup" style="margin:0"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px">Valor (R$)<span style="font-weight:600;text-transform:none;letter-spacing:0;display:flex;align-items:center;gap:4px;font-size:11px"><input type="checkbox" id="pl87-custom" onchange="je87PlCustom()"'+(custom?' checked':'')+' style="width:auto;margin:0"> preço personalizado</span></label>'
+         + '<input id="pl87-valor" type="number" step="0.01" min="0" value="'+esc(val)+'"'+(custom?'':' readonly style="opacity:.75"')+'></div>';
+     })()
    + inp('pl87-inicio','Data de início',v.inicio,'date')
    + inp('pl87-venc','Data de vencimento',v.vencimento,'date')
    + '<div class="fgroup" style="margin:0"><label>Forma de pagamento</label><select id="pl87-forma">'+formas.map(function(f){return '<option'+(v.forma===f?' selected':'')+'>'+f+'</option>';}).join('')+'</select></div>'
@@ -17060,7 +17069,7 @@ function renderPlanoTab(s){
    +(editPlanoId?'<button class="btn btn-sm" onclick="je87EditarPlano(null)">Cancelar edição</button>':'')
    +'</div>';
   h += '<div style="margin-top:22px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--txt3)">Histórico de planos ('+regs.length+')</div>';
-  h += regs.length? regs.map(function(p){ return '<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px"><div style="flex:1"><strong>'+esc(p.nome||'Plano')+'</strong> · '+money(p.valor)+(p.forma?' · '+esc(p.forma):'')+(p.parcelas?' · '+p.parcelas+'x':'')+'<div style="font-size:11px;color:var(--txt3)">'+fmtBR(p.inicio)+' → '+fmtBR(p.vencimento)+(p.obs?' · '+esc(p.obs):'')+'</div></div>'+(p.id!=='legado'?'<button class="btn btn-sm" onclick="je87EditarPlano(\''+p.id+'\')">Editar</button>':'')+'</div>'; }).join('') : '<div style="padding:12px 0;font-size:12px;color:var(--txt3)">Nenhum plano registrado ainda.</div>';
+  h += regs.length? regs.map(function(p){ return '<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px"><div style="flex:1"><strong>'+esc(p.nome||'Plano')+'</strong> · '+money(p.valor)+(p.precoPersonalizado?' <span style="font-size:10px;font-weight:700;color:var(--yellow);border:1px solid var(--yellow);border-radius:6px;padding:1px 5px">preço personalizado</span>':'')+(p.forma?' · '+esc(p.forma):'')+(p.parcelas?' · '+p.parcelas+'x':'')+'<div style="font-size:11px;color:var(--txt3)">'+fmtBR(p.inicio)+' → '+fmtBR(p.vencimento)+(p.obs?' · '+esc(p.obs):'')+'</div></div>'+(p.id!=='legado'?'<button class="btn btn-sm" onclick="je87EditarPlano(\''+p.id+'\')">Editar</button>':'')+'</div>'; }).join('') : '<div style="padding:12px 0;font-size:12px;color:var(--txt3)">Nenhum plano registrado ainda.</div>';
   // acompanhamento
   var ac = [['Status do treino',s.status_treino],['Treino até',s.treino_fim?fmtBR(s.treino_fim):''],['Engajamento',s.engajamento],['Último treino no app',s.ultimo_treino_app?fmtBR(s.ultimo_treino_app):''],['App instalado',s.app_instalado]];
   h += '<div style="margin-top:22px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--txt3)">Acompanhamento (PrimeCoaching)</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px">'
@@ -17070,12 +17079,29 @@ function renderPlanoTab(s){
 }
 function curStudent(){ return (students||[]).filter(function(x){ return x.id===viewingId; })[0]; }
 window.je87EditarPlano = function(id){ editPlanoId=id; var s=curStudent(); if(s) renderPlanoTab(s); };
+function addMeses(iso,n){ if(!iso||!n) return ''; var p=iso.split('-'), d=new Date(+p[0],+p[1]-1+n,+p[2]); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+var MESES_PLANO={Mensal:1,Bimestral:2,Trimestral:3,Quadrimestral:4,Semestral:6,Anual:12};
+window.je87PlTipo = function(){
+  var t=document.getElementById('pl87-tipo').value, w=document.getElementById('pl87-nome-wrap'), c=document.getElementById('pl87-custom'), val=document.getElementById('pl87-valor');
+  w.style.display = t==='Outro' ? '' : 'none';
+  if(t==='Outro'){ c.checked=true; } else { document.getElementById('pl87-nome').value=t; if(!c.checked) val.value=PLAN_PRICES[t]; }
+  je87PlCustom(true);
+  var ini=document.getElementById('pl87-inicio').value, m=MESES_PLANO[t]; if(ini && m) document.getElementById('pl87-venc').value=addMeses(ini,m);
+};
+window.je87PlCustom = function(semReset){
+  var t=document.getElementById('pl87-tipo').value, c=document.getElementById('pl87-custom'), val=document.getElementById('pl87-valor');
+  if(t==='Outro') c.checked=true;
+  val.readOnly=!c.checked; val.style.opacity=c.checked?'':'.75';
+  if(!c.checked && PLAN_PRICES[t]!=null) val.value=PLAN_PRICES[t];
+  if(c.checked && semReset!==true){ val.focus(); if(val.select) val.select(); }
+};
 window.je87SetRenov = function(v){ var s=curStudent(); if(!s) return; s.pode_oferecer_renovacao=v; JE_save(); syncAutoTasks(); updateTaskBadge(); };
 window.je87SalvarPlano = function(modo){
   var s=curStudent(); if(!s) return;
   var g=function(i){ return document.getElementById(i).value; };
   var valor = parseMoney(g('pl87-valor'));
-  var rec = {nome:g('pl87-nome').trim(),valor:valor,inicio:g('pl87-inicio'),vencimento:g('pl87-venc'),forma:g('pl87-forma'),parcelas:parseInt(g('pl87-parc'),10)||null,obs:g('pl87-obs').trim()};
+  var tipo = g('pl87-tipo'), custom = document.getElementById('pl87-custom').checked;
+  var rec = {nome:(tipo==='Outro'?g('pl87-nome').trim():tipo),valor:valor,precoPersonalizado:custom,inicio:g('pl87-inicio'),vencimento:g('pl87-venc'),forma:g('pl87-forma'),parcelas:parseInt(g('pl87-parc'),10)||null,obs:g('pl87-obs').trim()};
   if(!rec.nome && !rec.valor){ showToast('Informe ao menos o nome ou o valor do plano','error'); return; }
   if(rec.inicio && rec.vencimento && rec.vencimento<rec.inicio){ showToast('Vencimento anterior ao início','error'); return; }
   ensurePlanos(s);
@@ -17681,6 +17707,9 @@ css.textContent=[
 ' .diet-layout:not(.m87-chat) .diet-chat,.post-layout:not(.m87-chat) .post-chat{display:none!important}',
 ' .diet-layout.m87-chat .diet-sidebar,.post-layout.m87-chat .post-sidebar{display:none!important}',
 ' .m87-back{display:inline-flex!important}',
+' .profile-layout>*{min-width:0!important;max-width:100%!important}',
+' #page-perfil{overflow-x:hidden}',
+' #page-perfil .tabs{overflow-x:auto!important;flex-wrap:nowrap!important;-webkit-overflow-scrolling:touch}',
 ' body:has(#page-dietas.active) #fab-task,body:has(#page-postural.active) #fab-task{display:none!important}',
 ' #page-dietas.active>div:first-child p,#page-postural.active>div:first-child p{display:none!important}',
 ' .diet-chat-header,.post-chat-header{flex-wrap:wrap!important;gap:8px!important;padding:10px 12px!important}',
