@@ -5330,6 +5330,8 @@ body { overscroll-behavior-y:none; }
               Restaurar Backup
             </button>
             <input type="file" id="backup-input" accept=".json" style="display:none" onchange="JE_importBackup(this)">
+            <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="document.getElementById('sheet-restore-input').click()">📊 Restaurar só a Planilha Anual de um backup</button>
+            <input type="file" id="sheet-restore-input" accept=".json" style="display:none" onchange="je87RestaurarPlanilha(this)">
           </div>
         </div>
 
@@ -18059,5 +18061,28 @@ window.__jeDietPdf=async function(win){
     </div>
   </div>
 </div>
+
+<script>
+// v87 — recupera apenas a Planilha Anual de um arquivo de backup (não mexe em alunos, tarefas ou outros dados)
+window.je87RestaurarPlanilha=function(input){
+  var f=input.files&&input.files[0]; if(!f) return;
+  var r=new FileReader();
+  r.onload=function(){
+    try{
+      var d=JSON.parse(r.result), sd=d.sheetData||(d.data&&d.data.sheetData);
+      if(!sd||typeof sd!=='object'||!Object.keys(sd).length){ showToast('Esse backup não tem dados da planilha.','error'); return; }
+      if(typeof sheetData!=='object'||!sheetData) sheetData={};
+      var add=0, total=0;
+      Object.keys(sd).forEach(function(k){ var v=+sd[k]; if(!v) return; if(!sheetData[k]){ sheetData[k]=v; add++; total+=v; } });
+      JE_save();
+      try{ if(typeof renderPlanilha==='function') renderPlanilha(); }catch(e){}
+      try{ if(typeof buildBars==='function') buildBars(); }catch(e){}
+      showToast(add?('Planilha recuperada: '+add+' dia(s), R$ '+total.toLocaleString('pt-BR',{minimumFractionDigits:2})+' ✅'):'Nada novo: a planilha já tem esses valores.', add?'success':'info');
+    }catch(e){ showToast('Arquivo de backup inválido.','error'); }
+    input.value='';
+  };
+  r.readAsText(f);
+};
+</script>
 </body>
 </html>
