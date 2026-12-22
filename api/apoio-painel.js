@@ -4,7 +4,18 @@ import { responder } from './_lib/apoio-fluxo.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
+// Os endereços reservas (gies e g8qp) não têm as chaves: repassam o pedido, com o login da pessoa, ao endereço principal.
+const PRINCIPAL = 'https://teamje-clube.vercel.app/api/apoio-painel';
+async function repassar(req) {
+  try {
+    const r = await fetch(PRINCIPAL, { method: 'POST', body: await req.text(), signal: AbortSignal.timeout(25000),
+      headers: { 'Content-Type': 'application/json', Authorization: req.headers.get('authorization') || '', 'x-apoio-repasse': '1' } });
+    return json(await r.json(), r.status);
+  } catch { return json({ erro: 'Não consegui falar com o servidor principal agora.' }, 502); }
+}
+
 export async function POST(req) {
+  if (!cfg.supabaseKey && !req.headers.get('x-apoio-repasse')) return repassar(req);
   if (!cfg.supabaseKey) return json({ erro: 'Falta configurar a chave do Supabase na Vercel.', faltando: faltando() }, 503);
   const jwt = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
   const u = jwt && await usuarioDoToken(jwt).catch(() => null);
