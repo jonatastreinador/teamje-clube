@@ -1,0 +1,68 @@
+# TEAMJE Clube — contexto para o Claude Code
+
+Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres", @jonatastreinador1). Ele é personal trainer 100% online e atende principalmente alunas que querem emagrecer. **Fale sempre em português (Brasil)** e em linguagem simples: ele é o dono e quem usa o sistema, não um programador profissional.
+
+## Arquitetura (o essencial)
+- **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
+- `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
+- `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v87-7`) para o celular pegar a versão nova.
+
+## Dados
+- Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
+- Outras chaves: `je_diet_msgs`, `je_diet_last`, `je_post_msgs`, `je_post_last` (históricos das IAs por aluno), `je_fb_*` (feedbacks), `je_bday_cfg`, `teamje_ia_key` (**nunca sincronizar**).
+- O login da tela inicial é **falso**: aceita qualquer coisa (demo `admin@jeclube.com` / `123456`). É uma fraqueza conhecida; trocar por login real (Supabase Auth) é uma melhoria pendente.
+- **Planos do aluno:** `s.planos = [{id, nome, valor, precoPersonalizado, inicio, vencimento, forma, parcelas, obs}]`. `syncLegado(s)` espelha o plano atual nos campos antigos (`s.plano`, `s.inicio`, `s.vencimento`, `s.valorCustom`). Na aba Plano, o plano é escolhido de `PLAN_PRICES` e o vencimento é calculado automaticamente; "preço personalizado" libera o valor.
+- **Planilha Anual:** `sheetData` = `{ "MM-DD": valor }`, preenchida à mão. Em Configurações há "Restaurar só a Planilha Anual de um backup" (`je87RestaurarPlanilha`), que só preenche dias vazios.
+
+## Sincronização PC ↔ celular (Supabase)
+- Projeto Supabase **teamje-clube**, ref `bktpldvbteoticmzmrle`, região sa-east-1, plano grátis. O `personal-pro` foi pausado para liberar vaga. URL: `https://bktpldvbteoticmzmrle.supabase.co`, chave publicável `sb_publishable_lKmq3OX2F0dsv69cOFwyrA_lvXoX5SY` (pública por natureza). A biblioteca supabase-js v2 vem do jsDelivr.
+- Tabela `public.teamje_records(user_id, kind, rid, data jsonb, deleted, updated_at)`, PK `(user_id, kind, rid)`. Tem RLS (cada conta só vê o que é seu), não tem policy de delete (só soft delete), o trigger `teamje_touch` grava `updated_at = clock_timestamp()`, e a tabela está na publicação realtime.
+- Tipos de registro (`kind`):
+  - `student`, `task`, `lead`: um registro por item.
+  - `kv`: `PLAN_PRICES`, `WPP_TEMPLATES`, `SHEET_YEAR` e `ls:je_fb_*`.
+  - `map`: um registro por chave de `sheetData` e dos históricos de dieta/postural (rid `nome:chave`).
+- Regra: o registro mais recente vence. Os históricos têm exceção: uma conversa só com a saudação nunca substitui um histórico de verdade.
+- Login real da nuvem: conta `jonatasemanuel01@hotmail.com`. A tela de entrada do próprio sistema também conecta a nuvem com o mesmo e-mail e senha (`autoLoginFromAppScreen`).
+- Proteções importantes (não remover):
+  - A sync só começa depois que `initApp` carregou os dados (`loaded`).
+  - Um aparelho que perdeu dados baixa tudo de novo.
+  - Apagar muitos registros pede confirmação.
+  - Os ids das tarefas automáticas são fixos: `1e9 + idAluno*10 + tipo`.
+- **Atenção:** o conector Supabase do Claude passou a apontar para outra conta (projeto acai-mais-expresso). Para mexer no banco do teamje-clube, é preciso reconectar a conta certa.
+- Tabelas antigas do banco (`usuarios`, `alunos`, `financeiro`, `je_*` etc.) **estão sem RLS**; ninguém mexeu nelas. Estão quase vazias. Protegê-las é uma melhoria pendente.
+
+## Blocos de código acrescentados (no fim do index.html, em `<script>` próprios)
+1. **v87**:
+   - Importação do PrimeCoaching por CSV (sem duplicar, só preenche campos vazios, lista conflitos e datas suspeitas).
+   - Aba "Plano" na ficha do aluno.
+   - Financeiro → "Faturamento" (receita pelo mês de início do plano, previsão de renovações).
+   - Tarefas automáticas, só 4 tipos: `treino-vencer`, `montar-treino`, `sem-app`, `renovacao`.
+   - Alertas, só 4 tipos.
+   - Aba Protocolos escondida (os dados continuam lá).
+2. **PWA**: menu ☰ lateral no celular e botão "Instalar app".
+3. **Sync**: o módulo acima, com o card em Configurações → Sincronização e a nuvem na barra do topo.
+4. **mobile87**:
+   - Dietas e Postural em tela cheia no celular (lista ↔ conversa, botão "← Alunos").
+   - PDF da dieta no celular, gerado com html2canvas + jsPDF do cdnjs dentro de um iframe escondido e entregue pelo compartilhar/download.
+   - Ficha do aluno cabendo na tela do celular.
+5. Restaurar planilha a partir de backup.
+
+## Regras de trabalho combinadas com o Jonatas
+- **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.
+- **A aba Dieta (IA de nutrição e PDF) é sensível:** não mexer sem pedido explícito. No PC, o PDF usa `window.print()` e deve continuar assim.
+- **Chave da Anthropic NUNCA no navegador.** Ela fica só em `ANTHROPIC_API_KEY` na Vercel, usada por `/api/anthropic`. Pendente: ainda existe um `fetch('https://api.anthropic.com/v1/messages')` direto no front-end (por volta da linha 7846); ele deve ser trocado para `/api/anthropic`.
+- Migrações de banco: só aditivas.
+- Antes de entregar:
+  - Rode `node --check` em cada bloco `<script>`.
+  - Teste no navegador headless com viewport de celular (390x844) e de PC.
+  - Confira se o Dashboard, Alunos, Financeiro, Dietas e Postural abrem sem erro.
+- Dados reais dos alunos: nunca apagar; sempre oferecer backup (Configurações → Exportar) antes de mudanças grandes.
+- O Jonatas pede economia de tokens: respostas curtas e diretas.
+
+## Pendências conhecidas
+- Avaliação Postural com IA (item 6 do pedido original), adiada: falta o system prompt do agente, o modelo de PDF e a confirmação de que `/api/anthropic` atende.
+- Trocar o login falso por login real.
+- Proteger com RLS as tabelas antigas do Supabase.
+- Trocar o fetch direto da Anthropic no front-end por `/api/anthropic`.
+- Sugerido e ainda não pedido: preencher a Planilha Anual sozinha a partir dos planos vendidos.
