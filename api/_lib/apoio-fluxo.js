@@ -1,6 +1,6 @@
 // Apoio TEAMJE: o que acontece a cada mensagem recebida.
 import * as T from './apoio-textos.js';
-import { cfg, db, q, enviarTexto, enviarBotoes, enviarModelo, marcarLida, transcrever, pensar } from './apoio-servicos.js';
+import { cfg, db, q, enviarTexto, enviarBotoes, enviarModelo, marcarLida, transcrever, pensar, erroSeguro } from './apoio-servicos.js';
 
 const agora = () => new Date().toISOString();
 const atras = (ms) => new Date(Date.now() - ms).toISOString();
@@ -29,7 +29,7 @@ async function responder(c, texto, { autor = 'sistema', botoes = false } = {}) {
     await db(`apoio_mensagens?id=eq.${linha.id}`, { metodo: 'PATCH', corpo: { wamid, status: 'enviada', atualizado_em: agora() } });
     return true;
   } catch (e) {
-    await db(`apoio_mensagens?id=eq.${linha.id}`, { metodo: 'PATCH', corpo: { status: 'falhou', erro: String(e.message).slice(0, 300), atualizado_em: agora() } });
+    await db(`apoio_mensagens?id=eq.${linha.id}`, { metodo: 'PATCH', corpo: { status: 'falhou', erro: erroSeguro(e), atualizado_em: agora() } });
     await alertar(c, 'falha', 'Uma resposta não saiu pelo WhatsApp.', 6);
     return false;
   }
@@ -145,7 +145,7 @@ export async function processarMensagem(m, perfil) {
     }
     marcarLida(m.id);
     if (ehAudio) {
-      try { texto = await transcrever(m.audio.id); } catch (e) { texto = ''; await db(`apoio_mensagens?id=eq.${msg.id}`, { metodo: 'PATCH', corpo: { erro: String(e.message).slice(0, 300) } }); }
+      try { texto = await transcrever(m.audio.id); } catch (e) { texto = ''; await db(`apoio_mensagens?id=eq.${msg.id}`, { metodo: 'PATCH', corpo: { erro: erroSeguro(e) } }); }
       if (!texto) { await responder(c, T.AUDIO_FALHOU); return fim('respondida'); }
       await db(`apoio_mensagens?id=eq.${msg.id}`, { metodo: 'PATCH', corpo: { texto: texto.slice(0, 6000) } });
       if (T.temCrise(texto) && !(await emCrise(c, conf, 'Áudio com sinal de risco (palavras-chave).'))) { await responder(c, T.CRISE); return fim('respondida'); }
@@ -183,7 +183,7 @@ export async function processarMensagem(m, perfil) {
     let o;
     try { o = await pensar({ nome: primeiroNome(c.nome), memoria: c.memoria, emCrise: risco.length > 0, historico }); }
     catch (e) {
-      await db(`apoio_mensagens?id=eq.${msg.id}`, { metodo: 'PATCH', corpo: { erro: String(e.message).slice(0, 300) } });
+      await db(`apoio_mensagens?id=eq.${msg.id}`, { metodo: 'PATCH', corpo: { erro: erroSeguro(e) } });
       await alertar(c, 'falha', 'A IA não conseguiu responder.', 6);
       await responder(c, T.FALHA);
       return fim('respondida');
@@ -199,7 +199,7 @@ export async function processarMensagem(m, perfil) {
     await contatoPatch(c, { memoria: String(o.memoria || '').slice(0, 900) || null });
     return fim('respondida');
   } catch (e) {
-    await marcar([msg.id], 'erro', { erro: String(e.message).slice(0, 300) }).catch(() => null);
+    await marcar([msg.id], 'erro', { erro: erroSeguro(e) }).catch(() => null);
     throw e;
   }
 }

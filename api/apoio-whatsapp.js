@@ -1,5 +1,5 @@
 // api/apoio-whatsapp.js — webhook oficial do WhatsApp da assistente "Apoio TEAMJE"
-import { cfg, assinaturaValida } from './_lib/apoio-servicos.js';
+import { cfg, assinaturaValida, erroSeguro } from './_lib/apoio-servicos.js';
 import { processarMensagem, processarStatus } from './_lib/apoio-fluxo.js';
 
 // Verificação do endereço pela Meta
@@ -24,6 +24,6 @@ export async function POST(req) {
   }
   const r = await Promise.allSettled(tarefas);
   const erros = r.filter((x) => x.status === 'rejected');
-  erros.forEach((x) => console.error('[apoio]', x.reason?.message)); // sem conteúdo de conversa no log
+  erros.forEach((x) => console.error('[apoio]', erroSeguro(x.reason))); // sem conteúdo de conversa no log
   return new Response(erros.length ? 'erro' : 'ok', { status: erros.length ? 500 : 200 }); // 500 = a Meta tenta de novo
 }
