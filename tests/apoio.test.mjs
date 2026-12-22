@@ -33,3 +33,22 @@ test('chave colada com quebra de linha funciona e nunca aparece em erro', async 
   assert.ok(!erroSeguro(new Error('chave sb_secret_abc123xyz ruim')).includes('abc123'));
   assert.ok(!erroSeguro(new Error('Headers.append: "sb_secret_abc\n 123xyz" is an invalid header value.')).includes('123xyz'));
 });
+test('número do Brasil sem o 9: tenta de novo com o 9, uma vez só', async () => {
+  const { enviarTexto, outroFormatoBR } = await import('../api/_lib/apoio-servicos.js');
+  assert.equal(outroFormatoBR('558799991234'), '5587999991234');
+  assert.equal(outroFormatoBR('5587999991234'), '558799991234');
+  assert.equal(outroFormatoBR('558733331234'), null); // telefone fixo
+  assert.equal(outroFormatoBR('15551234567'), null);
+  const original = globalThis.fetch;
+  const recusa = () => new Response(JSON.stringify({ error: { code: 131030, message: 'not in allowed list' } }), { status: 400 });
+  let para = [];
+  try {
+    globalThis.fetch = async (_, o) => { const { to } = JSON.parse(o.body); para.push(to); return to.length === 13 ? new Response('{"messages":[{"id":"ok"}]}') : recusa(); };
+    assert.equal(await enviarTexto('558799991234', 'oi'), 'ok');
+    assert.deepEqual(para, ['558799991234', '5587999991234']);
+    para = [];
+    globalThis.fetch = async (_, o) => { para.push(JSON.parse(o.body).to); return recusa(); };
+    await assert.rejects(enviarTexto('558799991234', 'oi'), /WhatsApp 400/);
+    assert.equal(para.length, 2);
+  } finally { globalThis.fetch = original; }
+});

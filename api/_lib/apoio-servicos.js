@@ -59,12 +59,19 @@ export function assinaturaValida(corpo, assinatura) {
   const b = Buffer.from(assinatura);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-async function graphPost(corpo) {
+// Celular do Brasil: a Meta às vezes informa o número sem o 9 e recusa o envio nesse formato. Devolve a outra forma.
+export function outroFormatoBR(n) {
+  const m = /^55(\d{2})(9?)([6-9]\d{7})$/.exec(String(n || ''));
+  return m ? `55${m[1]}${m[2] ? '' : '9'}${m[3]}` : null;
+}
+async function graphPost(corpo, segundaVez = false) {
   const r = await pedir(`${cfg.graph}/${cfg.waPhone}/messages`, {
     method: 'POST', headers: { Authorization: `Bearer ${cfg.waToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messaging_product: 'whatsapp', ...corpo }),
   });
   const j = await r.json().catch(() => ({}));
+  const outro = !r.ok && j?.error?.code === 131030 && !segundaVez && outroFormatoBR(corpo.to);
+  if (outro) return graphPost({ ...corpo, to: outro }, true);
   if (!r.ok) throw new Error(`WhatsApp ${r.status}: ${j?.error?.message || 'erro'}`);
   return j?.messages?.[0]?.id || null;
 }
