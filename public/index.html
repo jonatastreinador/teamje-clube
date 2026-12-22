@@ -18084,5 +18084,163 @@ window.je87RestaurarPlanilha=function(input){
   r.readAsText(f);
 };
 </script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// Aba "WhatsApp Apoio" — acompanha a assistente Apoio TEAMJE (só acrescenta; não usa nem altera o jeclube_v1)
+// As conversas ficam só na nuvem: nada é gravado neste aparelho. Exige o login real da nuvem.
+// ═══════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+var S={contatos:[],alertas:[],conf:null,num:null,falta:null,aberto:null,msgs:[],busca:'',erro:'',timer:null,seq:0};
+var NIVEL={vermelho:['🔴','Atenção agora','var(--red)'],amarelo:['🟡','Acompanhar','var(--yellow)'],pedido:['💬','Falar com você','var(--blue3)'],falha:['⚙️','Falha','var(--txt2)']};
+var CONS={novo:'Ainda não respondeu',perguntado:'Aguardando aceite',aceito:'Ativo',recusado:'Não quer mensagens'};
+function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function dt(d){ return d?new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—'; }
+function el(id){ return document.getElementById(id); }
+function toast(m,t){ if(typeof showToast==='function') showToast(m,t||'success'); }
+function cli(){ return typeof getSupabaseClient==='function'?getSupabaseClient():null; }
+function nomeDe(c){ return c?(c.nome||('+'+c.wa_id)):'Aluno'; }
+function ativa(){ var p=el('page-apoio'); return p&&p.classList.contains('active'); }
+
+function montar(){
+  if(el('page-apoio')) return;
+  var css=document.createElement('style');
+  css.textContent='body:has(#page-apoio.active) #fab-task{display:none!important}#page-apoio input[type=text],#page-apoio input[type=number]{width:100%;min-width:0;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--txt);font:inherit;font-size:14px}'
+  +'#page-apoio .ap-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px}'
+  +'#page-apoio .ap-box{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px;min-width:0}'
+  +'#page-apoio .ap-n{font-size:26px;font-weight:800;color:var(--txt)}#page-apoio .ap-l{font-size:12px;color:var(--txt2)}'
+  +'#page-apoio .ap-t{font-size:13px;font-weight:700;color:var(--txt);margin-bottom:10px}'
+  +'#page-apoio .ap-cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px}'
+  +'#page-apoio .ap-item{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--border);padding:11px 8px;cursor:pointer;color:var(--txt);font:inherit;font-size:13px;overflow-wrap:anywhere}'
+  +'#page-apoio .ap-item.on{background:var(--card2);border-radius:8px}#page-apoio .ap-sub{font-size:11px;color:var(--txt2);margin-top:3px}'
+  +'#page-apoio .ap-lista{max-height:56vh;overflow-y:auto}#page-apoio .ap-chat{height:48vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px}'
+  +'#page-apoio .ap-m{max-width:80%;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--card2);color:var(--txt);align-self:flex-start}'
+  +'#page-apoio .ap-m.s{align-self:flex-end;border:1px solid rgba(37,211,102,.35)}#page-apoio .ap-m.j{align-self:flex-end;border:1px solid var(--blue3)}'
+  +'#page-apoio .ap-q{font-size:10px;color:var(--txt2);margin-top:4px}#page-apoio .ap-al{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--txt)}'
+  +'#page-apoio .ap-acoes{display:flex;gap:8px;flex-wrap:wrap}#page-apoio .ap-volta{display:none}#page-apoio label.ap-c{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--txt);margin-bottom:10px}#page-apoio label.ap-c input{width:auto}'
+  +'@media(max-width:900px){#page-apoio .ap-cols{grid-template-columns:minmax(0,1fr)}#page-apoio .ap-cols.conv .ap-esq,#page-apoio .ap-cols:not(.conv) .ap-dir{display:none}#page-apoio .ap-volta{display:inline-flex}}';
+  document.head.appendChild(css);
+  var ref=document.querySelector('.page-section'), p=document.createElement('div');
+  p.id='page-apoio'; p.className='page-section';
+  p.innerHTML='<div class="page-header"><div><div class="page-title">WHATSAPP <span style="color:#25d366">ASSISTENTE DE APOIO</span></div><p style="font-size:13px;color:var(--txt2);margin-top:4px">Tudo o que a Apoio TEAMJE recebeu, respondeu e sinalizou, por aluno.</p></div></div><div id="ap-corpo"></div>';
+  ref.parentNode.appendChild(p);
+  var viz=document.querySelector('.ni[data-page="wpp-templates"]');
+  if(viz){
+    var n=document.createElement('div'); n.className='ni'; n.setAttribute('data-page','apoio');
+    n.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#25d366"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>WhatsApp Apoio <span class="nbadge" id="nb-apoio" style="display:none">0</span>';
+    n.addEventListener('click',function(){ window.goPage('apoio',n); });
+    viz.parentNode.insertBefore(n,viz.nextSibling);
+  }
+  try{ pageTitles.apoio='WHATSAPP APOIO'; pageSubs.apoio='Assistente de apoio dos alunos'; }catch(e){}
+  p.addEventListener('click',clique);
+  p.addEventListener('input',function(e){ if(e.target.id==='ap-busca'){ S.busca=e.target.value; lista(); } });
+}
+
+async function sessao(){ var c=cli(); if(!c) return null; try{ var r=await c.auth.getSession(); return r&&r.data&&r.data.session; }catch(e){ return null; } }
+async function acao(corpo){
+  var s=await sessao(); if(!s) throw new Error('Entre na nuvem com sua conta.');
+  var r=await fetch('/api/apoio-painel',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+s.access_token},body:JSON.stringify(corpo)});
+  var j=await r.json().catch(function(){ return {}; });
+  if(j.faltando) S.falta=j.faltando;
+  if(!r.ok) throw new Error(j.erro||'Não consegui falar com o servidor.');
+  return j;
+}
+async function conta(c,filtro){ var i=new Date(); i=new Date(i.getFullYear(),i.getMonth(),1).toISOString(); var r=await filtro(c.from('apoio_mensagens').select('id',{count:'exact',head:true}).gte('criado_em',i)); if(r.error) throw r.error; return r.count||0; }
+function ok(r){ if(r.error) throw r.error; return r.data||[]; }
+
+async function carregar(){
+  var c=cli(), s=await sessao(), eu=++S.seq;
+  if(!c||!s){ S.conf=null; S.contatos=[]; S.alertas=[]; S.msgs=[]; S.aberto=null; badge(); if(el('ap-corpo')) el('ap-corpo').innerHTML='<div class="ap-box"><div class="ap-t">Entre na nuvem para ver as conversas</div><div class="ap-l" style="margin-bottom:12px">As conversas são íntimas, por isso esta aba pede o login de verdade. Use o e-mail e a senha da sincronização.</div><button class="btn btn-primary btn-sm" data-ap="login">Ir para Sincronização</button></div>'; return; }
+  try{
+    var r=await Promise.all([
+      c.from('apoio_config').select('*').limit(1), c.from('apoio_contatos').select('*').order('ultima_entrada_em',{ascending:false,nullsFirst:false}).limit(500),
+      c.from('apoio_alertas').select('*').is('resolvido_em',null).order('criado_em',{ascending:false}).limit(100),
+      conta(c,function(x){ return x.eq('direcao','entrada'); }), conta(c,function(x){ return x.eq('direcao','saida').neq('status','falhou'); }), conta(c,function(x){ return x.eq('tipo','audio'); })]);
+    if(eu!==S.seq) return;
+    S.conf=ok(r[0])[0]||null; S.contatos=ok(r[1]); S.alertas=ok(r[2]); S.num={e:r[3],s:r[4],a:r[5]}; S.erro='';
+  }catch(e){ if(eu!==S.seq) return; S.erro=/apoio_|schema cache|does not exist/i.test(e.message||'')?'O banco da assistente ainda não foi criado.':'Não consegui carregar agora. Confira a internet.'; }
+  badge();
+  if(!ativa()) return;
+  if(S.falta===null){ try{ S.falta=(await acao({acao:'situacao'})).faltando; }catch(e){ if(S.falta===null&&!S.erro) S.erro=e.message; } }
+  esqueleto(); topo(); lista();
+  if(S.aberto) await conversa(false);
+}
+function badge(){ var b=el('nb-apoio'), n=S.alertas.filter(function(a){ return a.nivel!=='falha'; }).length; if(b){ b.textContent=n; b.style.display=n?'':'none'; } }
+
+function esqueleto(){
+  if(el('ap-topo')) return;
+  el('ap-corpo').innerHTML='<div id="ap-topo"></div><div class="ap-cols" id="ap-cols"><div class="ap-box ap-esq"><div class="ap-t">Alunos</div><input type="text" id="ap-busca" placeholder="Buscar aluno..." aria-label="Buscar aluno" style="margin-bottom:8px;width:100%"><div class="ap-lista" id="ap-lista"></div></div><div class="ap-box ap-dir" id="ap-conv"><div class="ap-l">Escolha um aluno para ver a conversa.</div></div></div><div class="ap-box" id="ap-conf"></div>';
+  el('ap-busca').value=S.busca; config();
+}
+function topo(){
+  var h='';
+  if(S.erro) h+='<div class="ap-box" style="border-color:var(--yellow)"><div class="ap-l">⚠️ '+esc(S.erro)+'</div></div>';
+  if(S.falta&&S.falta.length) h+='<div class="ap-box" style="border-color:var(--yellow)"><div class="ap-t">Falta para ligar a assistente</div><div class="ap-l">Configure na Vercel: '+S.falta.map(esc).join(', ')+'</div></div>';
+  if(S.conf&&S.conf.pausado) h+='<div class="ap-box" style="border-color:var(--red)"><div class="ap-l">⏸️ A assistente está pausada para todos.</div></div>';
+  if(S.num){
+    var extra=Math.max(0,S.num.s-1000)*0.035;
+    h+='<div class="ap-kpis">'+[[S.num.e,'recebidas no mês'],[S.num.s,'respondidas no mês'],[S.num.a,'áudios ouvidos'],[S.contatos.filter(function(c){ return c.consentimento==='aceito'; }).length,'alunos ativos'],['R$ '+extra.toFixed(2).replace('.',','),'custo da Meta no mês (estimativa)']]
+      .map(function(k){ return '<div class="ap-box" style="margin:0"><div class="ap-n">'+esc(k[0])+'</div><div class="ap-l">'+k[1]+'</div></div>'; }).join('')+'</div>';
+  }
+  h+='<div class="ap-box"><div class="ap-t">Alertas abertos</div>'+(S.alertas.length?S.alertas.map(function(a){
+    var n=NIVEL[a.nivel], c=S.contatos.filter(function(x){ return x.id===a.contato_id; })[0];
+    return '<div class="ap-al"><span style="color:'+n[2]+';font-weight:700">'+n[0]+' '+n[1]+'</span><span style="flex:1;min-width:160px"><strong>'+esc(nomeDe(c))+'</strong> · '+esc(a.motivo||'')+'<div class="ap-sub">'+dt(a.criado_em)+(a.nivel==='vermelho'&&a.aviso_status!=='enviado'?' · o aviso no seu WhatsApp não saiu':'')+'</div></span><span class="ap-acoes"><button class="btn btn-secondary btn-sm" data-ap="abrir" data-id="'+a.contato_id+'">Ver conversa</button><button class="btn btn-secondary btn-sm" data-ap="resolver" data-id="'+a.id+'">Resolvido</button></span></div>';
+  }).join(''):'<div class="ap-l">Nenhum alerta aberto.</div>')+'</div>';
+  el('ap-topo').innerHTML=h;
+}
+function lista(){
+  var b=S.busca.toLowerCase(), l=S.contatos.filter(function(c){ return (nomeDe(c)+' '+c.wa_id).toLowerCase().indexOf(b)>-1; });
+  if(!el('ap-lista')) return;
+  el('ap-lista').innerHTML=l.length?l.map(function(c){ return '<button class="ap-item'+(S.aberto===c.id?' on':'')+'" data-ap="abrir" data-id="'+c.id+'"><strong>'+esc(nomeDe(c))+'</strong>'+(c.aluno_rid?'':' <span class="ap-sub">(não cadastrado)</span>')+'<div class="ap-sub">'+(c.pausado?'⏸️ Pausado':CONS[c.consentimento])+' · última mensagem '+dt(c.ultima_entrada_em)+'</div></button>'; }).join(''):'<div class="ap-l">Nenhuma conversa ainda.</div>';
+}
+async function conversa(nova){
+  var c=S.contatos.filter(function(x){ return x.id===S.aberto; })[0], box=el('ap-conv'); if(!c||!box) return;
+  var id=c.id, msgs;
+  try{ msgs=ok(await cli().from('apoio_mensagens').select('*').eq('contato_id',id).order('id',{ascending:false}).limit(200)).reverse(); }catch(e){ toast('Não consegui abrir a conversa.','error'); return; }
+  if(S.aberto!==id) return;
+  S.msgs=msgs;
+  if(nova||!el('ap-chat')) box.innerHTML='<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><div style="min-width:0"><button class="btn btn-secondary btn-sm ap-volta" data-ap="voltar">← Alunos</button><div class="ap-t" id="ap-nome" style="margin:4px 0 0"></div></div><div class="ap-acoes"><button class="btn btn-secondary btn-sm" data-ap="pausa" id="ap-pausa"></button><button class="btn btn-danger btn-sm" data-ap="apagar">Apagar conversas</button></div></div><div class="ap-chat" id="ap-chat"></div><div style="display:flex;gap:8px;margin-top:10px"><input type="text" id="ap-texto" maxlength="1500" placeholder="Responder você mesmo pelo número dela" aria-label="Sua resposta" style="flex:1;min-width:0"><button class="btn btn-primary btn-sm" data-ap="enviar">Enviar</button></div>';
+  el('ap-nome').textContent=nomeDe(c); el('ap-pausa').textContent=c.pausado?'▶️ Retomar':'⏸️ Pausar';
+  var ch=el('ap-chat'), fim=nova||ch.scrollHeight-ch.scrollTop-ch.clientHeight<60;
+  ch.innerHTML=msgs.map(function(m){
+    var quem=m.autor==='jonatas'?'Você':m.direcao==='saida'?'Apoio TEAMJE':nomeDe(c).split(' ')[0];
+    var t=m.texto!==null?esc(m.texto):m.tipo==='audio'?'<em>áudio sem texto</em>':m.tipo==='outro'?'<em>imagem ou arquivo</em>':'<em>mensagem apagada</em>';
+    return '<div class="ap-m '+(m.autor==='jonatas'?'j':m.direcao==='saida'?'s':'')+'">'+(m.tipo==='audio'?'🎤 ':'')+t+'<div class="ap-q">'+esc(quem)+' · '+dt(m.criado_em)+(m.status==='falhou'?' · ⚠️ não enviada':'')+'</div></div>';
+  }).join('')||'<div class="ap-l">Sem mensagens.</div>';
+  if(fim) ch.scrollTop=ch.scrollHeight;
+}
+function config(){
+  var c=S.conf, b=el('ap-conf'); if(!b) return;
+  if(!c){ b.style.display='none'; return; } b.style.display='';
+  b.innerHTML='<div class="ap-t">Ajustes</div><label class="ap-c"><input type="checkbox" id="ap-p"'+(c.pausado?' checked':'')+'> Pausar a assistente para todos</label><label class="ap-c"><input type="checkbox" id="ap-s"'+(c.so_cadastrados?' checked':'')+'> Atender só números cadastrados em Alunos</label>'
+  +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px"><div class="fg"><label for="ap-tel">Seu WhatsApp para alertas graves</label><input type="text" id="ap-tel" placeholder="DDD e número" value="'+esc(c.telefone_alerta||'')+'"></div><div class="fg"><label for="ap-lim">Limite de respostas por aluno ao dia</label><input type="number" id="ap-lim" min="1" max="200" value="'+esc(c.limite_dia)+'"></div></div><button class="btn btn-primary btn-sm" data-ap="salvar">Salvar ajustes</button>';
+}
+async function clique(e){
+  var b=e.target.closest('[data-ap]'); if(!b) return;
+  var a=b.getAttribute('data-ap'), id=+b.getAttribute('data-id');
+  if(a==='login'){ window.goPage('config'); return; }
+  if(a==='voltar'){ S.aberto=null; el('ap-cols').classList.remove('conv'); lista(); return; }
+  if(a==='abrir'){ S.aberto=id; el('ap-cols').classList.add('conv'); lista(); await conversa(true); el('ap-conv').scrollIntoView({block:'nearest'}); return; }
+  var c=S.contatos.filter(function(x){ return x.id===S.aberto; })[0];
+  try{
+    b.disabled=true;
+    if(a==='resolver') await acao({acao:'resolver',id:id});
+    if(a==='pausa') await acao({acao:c.pausado?'retomar':'pausar',id:c.id});
+    if(a==='apagar'){ if(!confirm('Apagar o texto de todas as conversas de '+nomeDe(c)+' com a assistente? Não dá para desfazer.')) return; await acao({acao:'apagar',id:c.id}); toast('Conversas apagadas'); }
+    if(a==='enviar'){ var t=el('ap-texto').value.trim(); if(!t) return; await acao({acao:'responder',id:c.id,texto:t}); el('ap-texto').value=''; toast('Enviada'); }
+    if(a==='salvar'){ await acao({acao:'config',pausado:el('ap-p').checked,so_cadastrados:el('ap-s').checked,limite_dia:+el('ap-lim').value,telefone_alerta:el('ap-tel').value}); toast('Ajustes salvos'); }
+    await carregar(); if(a==='salvar') config();
+  }catch(er){ toast(er.message||'Não deu certo.','error'); }
+  finally{ b.disabled=false; }
+}
+
+montar();
+var og=window.goPage;
+window.goPage=function(id){ var r=og.apply(this,arguments); if(id==='apoio') carregar(); return r; };
+// Atualiza só com a aba aberta (20 s); fora dela, confere os alertas a cada 5 minutos.
+var tick=0;
+setInterval(function(){ if(document.visibilityState!=='visible') return; var l=el('login'); if(l&&l.style.display!=='none') return; tick++; if(ativa()||tick%15===0) sessao().then(function(s){ if(s||ativa()&&S.conf) carregar(); }); },20000);
+})();
+</script>
 </body>
 </html>
