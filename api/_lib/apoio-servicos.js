@@ -2,7 +2,8 @@
 import crypto from 'node:crypto';
 import { SISTEMA, ESQUEMA } from './apoio-textos.js';
 
-const E = process.env;
+// Chave colada com espaço ou quebra de linha no meio quebraria os cabeçalhos: limpa ao ler.
+const E = new Proxy({}, { get: (_, nome) => (process.env[nome] || '').replace(/\s+/g, '') });
 export const cfg = {
   get supabaseUrl() { return E.SUPABASE_URL || 'https://bktpldvbteoticmzmrle.supabase.co'; },
   get supabaseKey() { return E.SUPABASE_SERVICE_ROLE_KEY || ''; },
@@ -21,6 +22,13 @@ export function faltando() {
   return [['SUPABASE_SERVICE_ROLE_KEY', cfg.supabaseKey], ['ANTHROPIC_API_KEY', cfg.anthropicKey], ['GROQ_API_KEY', cfg.groqKey],
     ['WHATSAPP_TOKEN', cfg.waToken], ['WHATSAPP_PHONE_ID', cfg.waPhone], ['WHATSAPP_APP_SECRET', cfg.waSecret],
     ['WHATSAPP_VERIFY_TOKEN', cfg.waVerify]].filter((x) => !x[1]).map((x) => x[0]);
+}
+
+// Mensagem de erro que pode ir para o log ou para o banco: nunca leva uma chave junto.
+export function erroSeguro(e) {
+  let t = String(e?.message || e || '');
+  for (const k of [cfg.supabaseKey, cfg.waToken, cfg.waSecret, cfg.waVerify, cfg.groqKey, cfg.anthropicKey]) if (k.length > 5) t = t.split(k).join('[chave]');
+  return t.replace(/\b(sb_secret_|sk-ant-|gsk_|EAA|eyJ)[^"']*/g, '[chave]').slice(0, 300);
 }
 
 async function pedir(url, opt = {}, ms = 25000) {

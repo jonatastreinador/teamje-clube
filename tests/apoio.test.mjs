@@ -21,3 +21,15 @@ test('aceite e telefone', () => {
   assert.equal(chaveTelefone('(81) 99999-1234'), chaveTelefone('558199991234'));
   assert.ok(INTRO('Ana').length < 1024, 'limite da Meta para mensagem com botões');
 });
+test('chave colada com quebra de linha funciona e nunca aparece em erro', async () => {
+  const { cfg, db, erroSeguro } = await import('../api/_lib/apoio-servicos.js');
+  process.env.SUPABASE_SERVICE_ROLE_KEY = ' sb_secret_abc\n 123xyz\n';
+  assert.equal(cfg.supabaseKey, 'sb_secret_abc123xyz');
+  const original = globalThis.fetch;
+  let enviada;
+  globalThis.fetch = async (_, o) => { enviada = new Headers(o.headers).get('apikey'); return new Response('[]'); };
+  try { assert.deepEqual(await db('teste'), []); } finally { globalThis.fetch = original; }
+  assert.equal(enviada, 'sb_secret_abc123xyz');
+  assert.ok(!erroSeguro(new Error('chave sb_secret_abc123xyz ruim')).includes('abc123'));
+  assert.ok(!erroSeguro(new Error('Headers.append: "sb_secret_abc\n 123xyz" is an invalid header value.')).includes('123xyz'));
+});

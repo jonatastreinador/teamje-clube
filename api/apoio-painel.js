@@ -1,5 +1,5 @@
 // api/apoio-painel.js — ações da aba "WhatsApp Apoio" (só para a conta dona do Clube)
-import { db, faltando, usuarioDoToken, cfg } from './_lib/apoio-servicos.js';
+import { db, faltando, usuarioDoToken, cfg, erroSeguro } from './_lib/apoio-servicos.js';
 import { responder } from './_lib/apoio-fluxo.js';
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -50,5 +50,5 @@ export async function POST(req) {
         return json({ ok: true });
       default: return json({ erro: 'Ação desconhecida.' }, 400);
     }
-  } catch (e) { console.error('[apoio-painel]', e.message); return json({ erro: 'Não consegui falar com o banco agora.' }, 500); }
+  } catch (e) { console.error('[apoio-painel]', erroSeguro(e)); return json({ erro: 'Não consegui falar com o banco agora.' }, 500); }
 }
