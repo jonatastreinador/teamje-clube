@@ -52,3 +52,18 @@ test('número do Brasil sem o 9: tenta de novo com o 9, uma vez só', async () =
     assert.equal(para.length, 2);
   } finally { globalThis.fetch = original; }
 });
+test('endereço sem chaves repassa ao principal, sem entrar em círculo', async () => {
+  const { POST } = await import('../api/apoio-painel.js');
+  const guardada = process.env.SUPABASE_SERVICE_ROLE_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const original = globalThis.fetch; let pedido;
+  globalThis.fetch = async (url, o) => { pedido = { url, o }; return new Response('{"ok":true,"faltando":[]}'); };
+  const novo = (h) => new Request('https://x/api/apoio-painel', { method: 'POST', body: '{"acao":"situacao"}', headers: { authorization: 'Bearer abc', ...h } });
+  try {
+    const r = await POST(novo({}));
+    assert.equal(r.status, 200); assert.deepEqual((await r.json()).faltando, []);
+    assert.equal(pedido.url, 'https://teamje-clube.vercel.app/api/apoio-painel');
+    assert.equal(pedido.o.headers.Authorization, 'Bearer abc'); assert.equal(pedido.o.body, '{"acao":"situacao"}');
+    pedido = null;
+    assert.equal((await POST(novo({ 'x-apoio-repasse': '1' }))).status, 503); assert.equal(pedido, null);
+  } finally { globalThis.fetch = original; if (guardada) process.env.SUPABASE_SERVICE_ROLE_KEY = guardada; }
+});
