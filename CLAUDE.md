@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v87-7`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v87-8`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -47,6 +47,14 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - PDF da dieta no celular, gerado com html2canvas + jsPDF do cdnjs dentro de um iframe escondido e entregue pelo compartilhar/download.
    - Ficha do aluno cabendo na tela do celular.
 5. Restaurar planilha a partir de backup.
+
+6. **WhatsApp Apoio** (assistente "Apoio TEAMJE", número próprio, API oficial da Meta):
+   - Só responde quem escreve (texto e áudio); não manda motivação, por custo.
+   - `api/apoio-whatsapp.js` recebe as mensagens da Meta; `api/apoio-painel.js` atende os botões da aba; a lógica fica em `api/_lib/`.
+   - Tabelas `apoio_*` em `supabase/apoio_teamje.sql` (só o dono lê; só o servidor grava). Nada disso vai para o `localStorage`.
+   - Variáveis na Vercel: `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` (opcionais: `WHATSAPP_ALERTA_TEMPLATE`, `APOIO_MODELO`).
+   - Sinais de crise são tratados antes da IA, com texto fixo (CVV 188, SAMU 192) e alerta ao Jonatas. Não remover.
+   - Testes: `node --test tests/apoio.test.mjs`.
 
 ## Regras de trabalho combinadas com o Jonatas
 - **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.
