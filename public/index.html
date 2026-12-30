@@ -17055,7 +17055,7 @@ function renderPlanoTab(s){
        var val=(v.valor!=null&&v.valor!=='')?v.valor:(fixo!=null?fixo:'');
        return '<div class="fgroup" style="margin:0"><label>Plano</label><select id="pl87-tipo" onchange="je87PlTipo()">'
          + tipos.map(function(t){ return '<option value="'+esc(t)+'"'+(t===tipo?' selected':'')+'>'+esc(t)+' — '+money(PLAN_PRICES[t])+'</option>'; }).join('')
-         + '<option value="Outro"'+(tipo==='Outro'?' selected':'')+'>Outro (nome livre)</option></select></div>'
+         + '<option value="Outro"'+(tipo==='Outro'?' selected':'')+'>✏️ Plano personalizado (nome e valor livres)</option></select></div>'
          + '<div class="fgroup" id="pl87-nome-wrap" style="margin:0;'+(tipo==='Outro'?'':'display:none')+'"><label>Nome do plano</label><input id="pl87-nome" type="text" value="'+esc(tipo==='Outro'?(v.nome||''):tipo)+'" placeholder="ex: Trimestral Premium"></div>'
          + '<div class="fgroup" style="margin:0"><label style="display:flex;justify-content:space-between;align-items:center;gap:6px">Valor (R$)<span style="font-weight:600;text-transform:none;letter-spacing:0;display:flex;align-items:center;gap:4px;font-size:11px"><input type="checkbox" id="pl87-custom" onchange="je87PlCustom()"'+(custom?' checked':'')+' style="width:auto;margin:0"> preço personalizado</span></label>'
          + '<input id="pl87-valor" type="number" step="0.01" min="0" value="'+esc(val)+'"'+(custom?'':' readonly style="opacity:.75"')+'></div>';
@@ -17330,7 +17330,7 @@ if(document.readyState!=='loading') montarMenuMobile();
 'use strict';
 var TABLE = 'teamje_records';
 var META_KEY = 'je_sync_meta';
-var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg'];
+var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg','crm88_contatos','crm88_extrato'];
 var KV_GLOBALS = ['PLAN_PRICES','WPP_TEMPLATES','SHEET_YEAR'];
 // Mapas sincronizados item a item (um registro por chave): planilha diária e históricos de dieta/postural por aluno
 var MAPS = [{n:'sheetData',glob:'sheetData'},
@@ -18701,6 +18701,239 @@ window.c88AplicarWpp=function(){
 // testes
 window.__c88={parseChat:parseChat,analisar:analisar,aplicarPrime:aplicarPrime,nomeDoArquivo:nomeDoArquivo,estagio:estagio,linhas:linhas};
 if(document.readyState!=='loading') montar(); else document.addEventListener('DOMContentLoaded', montar);
+})();
+
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v89 — CRM: aba "Contatos do WhatsApp" + Financeiro: "Extrato do banco" (InfinitePay/CSV/XLSX)
+//       com cruzamento de Pix recebidos × alunos e ajuste do valor do plano pelo que foi pago.
+// Dados ficam em localStorage (crm88_contatos, crm88_extrato) e sincronizam pela nuvem (KV_LS).
+// ═══════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+function $(id){ return document.getElementById(id); }
+function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function digits(v){ return String(v==null?'':v).replace(/\D/g,''); }
+function pad(n){ return (n<10?'0':'')+n; }
+function diasAte(d){ if(!d) return null; var n=new Date(); n.setHours(0,0,0,0); return Math.round((new Date(d+'T00:00')-n)/86400000); }
+function fmtBR(d){ if(!d) return '—'; var p=String(d).split('-'); return p.length===3? p[2]+'/'+p[1]+'/'+p[0] : d; }
+function money(v){ return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function addDays(d,n){ var x=new Date(d+'T00:00'); x.setDate(x.getDate()+n); return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate()); }
+function toast(m,t){ try{ showToast(m,t||'success'); }catch(e){} }
+function lsGet(k,def){ try{ var v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch(e){ return def; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){ toast('Sem espaço para salvar no navegador','error'); } }
+function salvar(){ try{ JE_save(); }catch(e){} }
+var STOP={de:1,da:1,'do':1,dos:1,das:1,e:1,pix:1};
+function tk(s){ return norm(s).split(/[^a-z0-9]+/).filter(function(t){ return t && !STOP[t] && !/^\d+$/.test(t); }); }
+
+// ── Casar um nome (do banco/WhatsApp) com um aluno ──
+function acharAlunoPorNome(nome){
+  var a=tk(nome); if(!a.length) return null;
+  var list=window.students||[], exato=list.filter(function(s){ return tk(s.nome).join(' ')===a.join(' '); });
+  if(exato.length) return exato.sort(function(x,y){ return (y.status==='ativo')-(x.status==='ativo'); })[0];
+  var c=list.filter(function(s){ var b=tk(s.nome); if(!b.length||b[0]!==a[0]) return false;
+    var inA=function(t){return a.indexOf(t)>-1;}, inB=function(t){return b.indexOf(t)>-1;};
+    var comuns=b.filter(inA).length; return (b.length>=2&&b.every(inA)) || (a.length>=2&&a.every(inB)) || comuns>=3; });
+  if(!c.length) c=list.filter(function(s){ var b=tk(s.nome); return b.length>=2 && b.every(function(t){ return a.indexOf(t)>-1; }); }); // ex.: "MARIA ODICLECIA VIEIRA" → "Odiclecia Vieira"
+  if(c.length===1) return c[0];
+  var at=c.filter(function(s){ return s.status==='ativo'; }); return at.length===1?at[0]:null;
+}
+
+// ══════════════ A) CONTATOS DO WHATSAPP ══════════════
+var cc={tipo:'todos',q:''};
+var TIPOS={lead:['Possível cliente','p-red'],'ex-aluno':['Ex-aluno','p-pur'],aluno:['Aluno','p-grn'],pessoal:['Pessoal','p-gry'],empresa:['Empresa/serviço','p-blu'],equipe:['Equipe','p-amb']};
+function contatos(){ var d=lsGet('crm88_contatos',null); return d&&Array.isArray(d.itens)?d:{itens:[]}; }
+function montarAba(){
+  var tabs=document.querySelector('#page-crm .crm-tabs'); if(!tabs || tabs.querySelector('[data-ctab="contatos"]')) return;
+  var b=document.createElement('button'); b.className='crm-tab'; b.setAttribute('data-ctab','contatos');
+  b.innerHTML='💬 Contatos do WhatsApp <span class="crm-tab-count" id="ctab-count-contatos">0</span>';
+  b.onclick=function(){ setCRMTab('contatos',b); };
+  var cart=tabs.querySelector('[data-ctab="carteira"]'); tabs.insertBefore(b, cart?cart.nextSibling:tabs.firstChild);
+  var sec=document.createElement('div'); sec.id='crm-section-contatos'; sec.style.display='none';
+  tabs.parentNode.insertBefore(sec, tabs.nextSibling);
+}
+function renderContatos(){
+  var sec=$('crm-section-contatos'); if(!sec) return;
+  var D=contatos(), it=D.itens.slice();
+  var leadsN={}; (window.leads||[]).forEach(function(l){ leadsN[norm(l.nome)]=l; });
+  it.forEach(function(c){ var s=acharAlunoPorNome(c.nome); c._aluno=s&&c.tipo!=='empresa'&&c.tipo!=='equipe'&&c.tipo!=='pessoal'?s:null; c._lead=leadsN[norm(c.nome)]||null; c._tipo=c._aluno?(c._aluno.status==='ativo'?'aluno':'ex-aluno'):c.tipo; });
+  var cnt={todos:it.length}; it.forEach(function(c){ cnt[c._tipo]=(cnt[c._tipo]||0)+1; });
+  var f=it.filter(function(c){ return (cc.tipo==='todos'||c._tipo===cc.tipo) && (!cc.q || norm(c.nome+' '+c.obs).indexOf(norm(cc.q))>-1); })
+          .sort(function(a,b){ return String(b.ultData).localeCompare(String(a.ultData)); });
+  var d30=it.filter(function(c){ return c._tipo==='lead' && -diasAte(c.ultData)<=30; }).length;
+  var h='<div class="c88-kpis">'
+    +[[cnt.todos||0,'Contatos mapeados','#0f172a','todos'],[cnt.lead||0,'Possíveis clientes','#e11d48','lead'],[d30,'Possíveis clientes (últimos 30 dias)','#d97706','lead'],[cnt['ex-aluno']||0,'Ex-alunos','#7e22ce','ex-aluno'],[cnt.aluno||0,'Alunos ativos','#16a34a','aluno'],[(cnt.pessoal||0)+(cnt.empresa||0)+(cnt.equipe||0),'Pessoal / empresas / equipe','#64748b','pessoal']]
+      .map(function(x){ return '<div class="c88-kpi" onclick="c89Cf(\'tipo\',\''+x[3]+'\')"><div class="n" style="color:'+x[2]+'">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+    +'<div class="c88-filters"><select onchange="c89Cf(\'tipo\',this.value)">'+[['todos','Todos os tipos']].concat(Object.keys(TIPOS).map(function(k){ return [k,TIPOS[k][0]]; })).map(function(o){ return '<option value="'+o[0]+'"'+(cc.tipo===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'
+    +'<input type="text" placeholder="Buscar nome ou mensagem" value="'+esc(cc.q)+'" oninput="c89Cf(\'q\',this.value)" style="flex:1;min-width:160px">'
+    +'<span style="font-size:12px;color:var(--txt3);font-weight:600">'+f.length+' contato(s)'+(D.geradoEm?' · mapeado em '+fmtBR(D.geradoEm):'')+'</span></div>'
+    +'<div class="c88-wrap"><table class="c88-table"><thead><tr><th>Contato</th><th>Tipo</th><th>Última conversa</th><th class="c88-hide-m">Última mensagem</th><th>No CRM</th><th></th></tr></thead><tbody>'
+    +(f.length?f.map(function(c,i){ var t=TIPOS[c._tipo]||['—','p-gry'], d=-diasAte(c.ultData), tel=digits(c.tel||c.nome).length>=10?digits(c.tel||c.nome):'';
+      return '<tr><td><b>'+esc(c.nome)+'</b>'+(c._aluno?'<div style="font-size:11px;color:var(--txt3)">'+esc(c._aluno.nome)+'</div>':'')+'</td><td><span class="c88-pill '+t[1]+'">'+t[0]+'</span></td>'
+       +'<td>'+fmtBR(c.ultData)+' <span style="color:var(--txt3);font-size:11px">('+d+'d)</span></td><td class="c88-hide-m" style="color:var(--txt2);max-width:340px">'+esc(c.obs||'')+'</td>'
+       +'<td>'+(c._lead?'<span class="c88-pill p-blu">Lead</span>':c._aluno?'<span class="c88-pill p-grn">Ficha</span>':'—')+'</td>'
+       +'<td style="white-space:nowrap">'+(tel?'<button class="c88-mini" onclick="window.open(\'https://wa.me/'+(tel.indexOf('55')===0?tel:'55'+tel)+'\',\'_blank\')">💬</button> ':'')
+       +(c._aluno?'<button class="c88-mini" onclick="c88Ficha('+c._aluno.id+')">Ficha</button>':(!c._lead&&(c._tipo==='lead'||c._tipo==='ex-aluno')?'<button class="c88-mini" onclick="c89VirarLead('+D.itens.indexOf(c)+')">+ Lead</button>':''))+'</td></tr>'; }).join('')
+      :'<tr><td colspan="6" style="text-align:center;color:var(--txt3);padding:28px">Nenhum contato. Peça ao Claude para mapear o seu WhatsApp.</td></tr>')
+    +'</tbody></table></div>';
+  sec.innerHTML=h;
+  var b=$('ctab-count-contatos'); if(b) b.textContent=cnt.lead||0;
+}
+var cq=null;
+window.c89Cf=function(k,v){ cc[k]=v; if(k==='q'){ clearTimeout(cq); cq=setTimeout(function(){ var p=document.activeElement&&document.activeElement.selectionStart; renderContatos(); var i=document.querySelector('#crm-section-contatos .c88-filters input'); if(i){ i.focus(); try{i.setSelectionRange(p,p);}catch(e){} } },250); } else renderContatos(); };
+function novoLead(c){
+  var d=-diasAte(c.ultData), o=norm(c.obs);
+  var st=/bora|vamos (come|dar|da inicio|iniciar)|selecionando|vagas|projeto|oportunidade|desistiu|impede/.test(o)?'followup':/valor|quanto|como funciona|planos|dividir|parcela|vista|desconto/.test(o)?'interesse':'em_aberto';
+  var temp=d<=15&&st==='interesse'?'hot':d<=30?'warm':'cold', tel=digits(c.tel||c.nome).length>=10?digits(c.tel||c.nome):'';
+  window.leads.push({id:window.nextLeadId++, nome:c.nome, tel:tel, objetivo:'', plano:'', stage:st, temp:temp, obs:'Mapeado do WhatsApp'+(c.obs?': '+c.obs:''), createdAt:c.ultData, lastContact:c.ultData, wppLastMsg:c.obs||'', wppSource:true, exAluno:c.tipo==='ex-aluno', history:[{date:c.ultData,text:'💬 '+(c.obs||'Conversa no WhatsApp'),stage:st}]});
+}
+window.c89VirarLead=function(i){ var D=contatos(), c=D.itens[i]; if(!c) return; novoLead(c); salvar(); toast(c.nome+' entrou no Funil ✅'); renderContatos(); };
+// Grava a lista mapeada; cria leads para possíveis clientes que ainda não estão no CRM.
+window.c89GravarContatos=function(itens, geradoEm){
+  var D=contatos(), idx={}; D.itens.forEach(function(c){ idx[norm(c.nome)]=c; });
+  itens.forEach(function(c){ var k=norm(c.nome); if(idx[k]){ if(String(c.ultData)>=String(idx[k].ultData)) Object.assign(idx[k],c); } else { D.itens.push(c); idx[k]=c; } });
+  D.geradoEm=geradoEm||D.geradoEm; lsSet('crm88_contatos',D);
+  var ln={}; (window.leads||[]).forEach(function(l){ ln[norm(l.nome)]=1; }); var novos=0;
+  D.itens.forEach(function(c){ if((c.tipo==='lead'||c.tipo==='ex-aluno') && !ln[norm(c.nome)] && !(acharAlunoPorNome(c.nome)||{}).status){ novoLead(c); ln[norm(c.nome)]=1; novos++; } });
+  salvar(); return {contatos:D.itens.length, leadsNovos:novos};
+};
+
+// ══════════════ B) EXTRATO DO BANCO ══════════════
+function extrato(){ var d=lsGet('crm88_extrato',null); return d&&Array.isArray(d.t)?d:{t:[]}; }
+function categoria(t){
+  var v=+t.v, tp=norm(t.tipo), det=norm(t.det);
+  if(v>0){ if(/deposito de vendas/.test(tp)) return 'cartao'; if(/pix/.test(tp)&&/recebido/.test(det)) return 'pix'; if(/devolvido/.test(det)) return 'estorno'; return 'outros_in'; }
+  if(/cartao/.test(tp)) return 'gasto_cartao'; if(/boleto/.test(tp)) return 'boleto'; if(/pix/.test(tp)) return 'pix_enviado'; return 'outros_out';
+}
+var CAT={pix:'Pix de clientes',cartao:'Vendas no cartão (InfinitePay)',outros_in:'Outras entradas',estorno:'Pix devolvido',gasto_cartao:'Compras no cartão',boleto:'Boletos',pix_enviado:'Pix enviados',outros_out:'Outras saídas'};
+function nomePix(n){ return String(n||'').replace(/^pix\s+/i,'').replace(/^[\d.\-\/\s]+/,'').trim(); }
+// Pagamentos de alunos encontrados no extrato
+function pagamentos(){
+  var E=extrato(), me=norm(window.__c89Dono||'jonatas emanuel');
+  return E.t.filter(function(t){ return categoria(t)==='pix'; }).map(function(t){ var n=nomePix(t.nome); return {t:t,nome:n,s:(norm(n).indexOf('jonatas emanuel')===0?null:acharAlunoPorNome(n))}; });
+}
+// Ajusta o valor do plano de quem pagou por Pix (só preço que não foi definido à mão)
+window.c89AjustarPrecos=function(simular){
+  var P=pagamentos().filter(function(p){ return p.s; }), por={}, rep={alunos:0,ajustados:[],pagamentos:0};
+  P.forEach(function(p){ (por[p.s.id]=por[p.s.id]||{s:p.s,l:[]}).l.push({data:p.t.d,valor:+p.t.v}); });
+  Object.keys(por).forEach(function(id){
+    var s=por[id].s, l=por[id].l.sort(function(a,b){ return a.data.localeCompare(b.data); }); rep.alunos++;
+    if(!simular){ s.pagamentos=Array.isArray(s.pagamentos)?s.pagamentos:[]; l.forEach(function(x){ if(!s.pagamentos.some(function(y){ return y.data===x.data&&+y.valor===x.valor; })){ s.pagamentos.push({data:x.data,valor:x.valor,origem:'Pix (extrato do banco)'}); rep.pagamentos++; } }); }
+    var planos=Array.isArray(s.planos)?s.planos:[];
+    planos.forEach(function(p){
+      if(!p.inicio || p.precoPersonalizado && p.precoFonte!=='extrato') return;
+      var fim=p.vencimento||addDays(p.inicio,365), dentro=l.filter(function(x){ return x.data>=addDays(p.inicio,-20) && x.data<=fim; });
+      if(!dentro.length) return;
+      var tot=dentro.reduce(function(a,x){ return a+x.valor; },0), iguais=dentro.length>=2 && dentro.every(function(x){ return x.valor===dentro[0].valor; });
+      var moda={}; dentro.forEach(function(x){ moda[x.valor]=(moda[x.valor]||0)+1; });
+      var vm=Object.keys(moda).sort(function(x,y){ return moda[y]-moda[x]; })[0], nm=moda[vm]||0;
+      var novo=null, nota='';
+      if(dentro.length===1 && dentro[0].valor>=300){ novo=dentro[0].valor; nota='Pix de '+money(novo)+' em '+fmtBR(dentro[0].data); }
+      else if((iguais || nm>=3) && +vm>=50){ dentro=[{valor:+vm}].concat(dentro.filter(function(x){ return x.valor!==+vm; })).length?dentro:dentro; var m=Math.max(1,Math.round(((new Date(fim)-new Date(p.inicio))/86400000)/30)); novo=(+vm)*m; nota='Parcelado: '+nm+'x de '+money(+vm)+' pagas até agora (plano de '+m+' meses, '+m+'x de '+money(+vm)+')'; if(!simular){ p.parcelas=m; } }
+      else if(tot>=300){ novo=tot; nota=dentro.length+' Pix somando '+money(tot); }
+      if(novo!=null && Math.abs(novo-(+p.valor||0))>=1){
+        rep.ajustados.push({aluno:s.nome,plano:(p.nome||'').replace(/^Plano /,''),antes:+p.valor||0,depois:novo,nota:nota});
+        if(!simular){ p.valor=novo; p.precoPersonalizado=true; p.precoFonte='extrato'; p.forma=p.forma||'Pix'; p.obs=((p.obs||'')+' · Valor pelo extrato: '+nota).replace(/^ · /,''); }
+      }
+    });
+    if(!simular){ var at=planos.slice().sort(function(a,b){ return String(a.vencimento||'').localeCompare(String(b.vencimento||'')); }).pop(); if(at&&at.valor!=null) s.valorCustom=+at.valor; }
+  });
+  if(!simular) salvar();
+  return rep;
+};
+window.c89GravarExtrato=function(trans, origem){
+  var E=extrato(), chave={}; E.t.forEach(function(t){ chave[t.d+'|'+t.h+'|'+t.v+'|'+t.nome]=1; });
+  var add=0; trans.forEach(function(t){ var k=t.d+'|'+t.h+'|'+t.v+'|'+t.nome; if(!chave[k]){ E.t.push(t); chave[k]=1; add++; } });
+  E.t.sort(function(a,b){ return (a.d+a.h).localeCompare(b.d+b.h); }); E.origem=origem||E.origem; E.importadoEm=new Date().toISOString().slice(0,10);
+  lsSet('crm88_extrato',E); salvar(); return {novas:add,total:E.t.length};
+};
+// Leitura de arquivo (.xlsx/.xls/.csv) com colunas Data | Hora | Tipo | Nome | Detalhe | Valor
+function linhasPlanilha(file){ return new Promise(function(ok,err){
+  var r=new FileReader();
+  r.onload=function(){ try{
+    var wb=window.XLSX.read(new Uint8Array(r.result),{type:'array',cellDates:false}); var ws=wb.Sheets[wb.SheetNames[0]];
+    ok(window.XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}));
+  }catch(e){ err(e); } };
+  r.onerror=err; r.readAsArrayBuffer(file);
+}); }
+function dataISO(v){ v=String(v||'').trim(); var m=v.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[0]; m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(m){ var y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+pad(+m[2])+'-'+pad(+m[1]); } return ''; }
+function numero(v){ v=String(v==null?'':v).replace(/[^\d,.\-]/g,''); if(v.indexOf(',')>-1) v=v.replace(/\./g,'').replace(',','.'); var n=parseFloat(v); return isNaN(n)?null:n; }
+window.c89LerExtrato=function(input){
+  var f=input.files&&input.files[0]; input.value=''; if(!f) return;
+  if(!window.XLSX){ toast('Leitor de planilha ainda carregando, tente de novo','error'); return; }
+  linhasPlanilha(f).then(function(rows){
+    var hi=rows.findIndex(function(r){ return r.some(function(c){ return /^data$/i.test(String(c).trim()); }) && r.some(function(c){ return /valor/i.test(String(c)); }); });
+    if(hi<0) throw new Error('Não achei as colunas Data e Valor');
+    var H=rows[hi].map(function(c){ return norm(c); }), col=function(re){ return H.findIndex(function(h){ return re.test(h); }); };
+    var cD=col(/^data/), cH=col(/^hora/), cT=col(/tipo/), cN=col(/^nome|descri|historico/), cDe=col(/detalhe/), cV=col(/valor/);
+    var t=rows.slice(hi+1).map(function(r){ return {d:dataISO(r[cD]),h:cH>-1?String(r[cH]):'',tipo:cT>-1?String(r[cT]):'',nome:cN>-1?String(r[cN]):'',det:cDe>-1?String(r[cDe]):'',v:numero(r[cV])}; }).filter(function(x){ return x.d && x.v!=null; });
+    if(!t.length) throw new Error('Nenhuma transação encontrada');
+    var res=c89GravarExtrato(t, f.name), rep=c89AjustarPrecos(false);
+    toast('Extrato: '+res.novas+' transação(ões) nova(s) · '+rep.ajustados.length+' plano(s) com valor ajustado ✅');
+    renderExtrato();
+  }).catch(function(e){ toast('Não consegui ler o extrato: '+((e&&e.message)||e),'error'); });
+};
+var ef={mes:'todos'};
+window.c89Ef=function(k,v){ ef[k]=v; renderExtrato(); };
+function renderExtrato(){
+  var host=$('c89-extrato'); if(!host) return;
+  var E=extrato(), T=E.t;
+  var meses={}; T.forEach(function(t){ var m=t.d.slice(0,7); var o=meses[m]=meses[m]||{in:0,out:0,c:{}}; var c=categoria(t); o.c[c]=(o.c[c]||0)+(+t.v); if(+t.v>0) o.in+=+t.v; else o.out+=+t.v; });
+  var ms=Object.keys(meses).sort();
+  var sel=ef.mes==='todos'?T:T.filter(function(t){ return t.d.slice(0,7)===ef.mes; });
+  var tot={in:0,out:0,c:{}}; sel.forEach(function(t){ var c=categoria(t); tot.c[c]=(tot.c[c]||0)+(+t.v); if(+t.v>0) tot.in+=+t.v; else tot.out+=+t.v; });
+  var P=pagamentos().filter(function(p){ return ef.mes==='todos'||p.t.d.slice(0,7)===ef.mes; });
+  var nomeMes=function(m){ var p=m.split('-'); return ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+p[1]-1]+'/'+p[0].slice(2); };
+  var h='<div class="c88-bar" style="margin-bottom:14px"><button class="c88-act" onclick="document.getElementById(\'c89-ext-file\').click()" style="flex:0 1 420px"><span class="c88-ico" style="background:#dcfce7">🏦</span><span><b>Importar extrato do banco</b><small>.xlsx ou .csv (Data, Hora, Tipo, Nome, Detalhe, Valor). Repetidas são ignoradas.</small></span></button><input type="file" id="c89-ext-file" accept=".xlsx,.xls,.csv" style="display:none" onchange="c89LerExtrato(this)">'
+    +'<div style="align-self:center;font-size:12px;color:var(--txt3)">'+(T.length?T.length+' transações · '+fmtBR(T[0].d)+' a '+fmtBR(T[T.length-1].d)+(E.origem?' · '+esc(E.origem):''):'Nenhum extrato importado ainda')+'</div></div>';
+  if(!T.length){ host.innerHTML=h; return; }
+  h+='<div class="c88-filters"><select onchange="c89Ef(\'mes\',this.value)"><option value="todos">Todo o período</option>'+ms.slice().reverse().map(function(m){ return '<option value="'+m+'"'+(ef.mes===m?' selected':'')+'>'+nomeMes(m)+'</option>'; }).join('')+'</select></div>'
+   +'<div class="c88-kpis">'+[[money(tot.in),'Entradas','#16a34a'],[money(tot.c.pix||0),'Pix de clientes','#16a34a'],[money(tot.c.cartao||0),'Cartão (InfinitePay)','#16a34a'],[money(-tot.out),'Saídas','#e11d48'],[money(tot.in+tot.out),'Saldo do período',(tot.in+tot.out)>=0?'#2563eb':'#e11d48']]
+     .map(function(x){ return '<div class="c88-kpi" style="cursor:default"><div class="n" style="color:'+x[2]+'">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+   +'<div class="c88-wrap" style="margin-bottom:18px"><table class="c88-table"><thead><tr><th>Mês</th><th>Pix clientes</th><th>Cartão</th><th>Outras entradas</th><th>Total entradas</th><th>Saídas</th><th>Saldo</th></tr></thead><tbody>'
+   +ms.map(function(m){ var o=meses[m]; return '<tr><td><b>'+nomeMes(m)+'</b></td><td>'+money(o.c.pix||0)+'</td><td>'+money(o.c.cartao||0)+'</td><td>'+money((o.c.outros_in||0)+(o.c.estorno||0))+'</td><td style="color:#16a34a;font-weight:700">'+money(o.in)+'</td><td style="color:#e11d48">'+money(-o.out)+'</td><td style="font-weight:700">'+money(o.in+o.out)+'</td></tr>'; }).join('')
+   +'</tbody></table></div>'
+   +'<div style="font-weight:800;font-size:14px;margin:0 0 8px">Pagamentos de alunos (Pix) · '+P.length+'</div>'
+   +'<div class="c88-wrap" style="margin-bottom:18px"><table class="c88-table"><thead><tr><th>Data</th><th>Quem pagou</th><th>Valor</th><th>Aluno no sistema</th><th class="c88-hide-m">Plano atual</th></tr></thead><tbody>'
+   +P.slice().reverse().map(function(p){ var s=p.s, pl=s&&(s.planos||[]).slice().sort(function(a,b){ return String(a.vencimento||'').localeCompare(String(b.vencimento||'')); }).pop();
+      return '<tr><td>'+fmtBR(p.t.d)+'</td><td>'+esc(p.nome)+'</td><td style="font-weight:700">'+money(p.t.v)+'</td><td>'+(s?'<a href="javascript:void(0)" onclick="c88Ficha('+s.id+')">'+esc(s.nome)+'</a>':'<span class="c88-pill p-amb">não encontrado</span>')+'</td><td class="c88-hide-m">'+(pl?esc((pl.nome||'').replace(/^Plano /,''))+' · '+money(pl.valor):'—')+'</td></tr>'; }).join('')
+   +'</tbody></table></div>'
+   +'<details><summary style="cursor:pointer;font-weight:700;font-size:13px">Ver todas as transações ('+sel.length+')</summary><div class="c88-wrap" style="margin-top:8px"><table class="c88-table"><thead><tr><th>Data</th><th>Tipo</th><th>Nome</th><th>Valor</th></tr></thead><tbody>'
+   +sel.slice().reverse().map(function(t){ return '<tr><td>'+fmtBR(t.d)+' <span style="color:var(--txt3);font-size:11px">'+esc(String(t.h).slice(0,5))+'</span></td><td>'+esc(CAT[categoria(t)])+'</td><td>'+esc(t.nome)+'</td><td style="font-weight:700;color:'+(+t.v>=0?'#16a34a':'#e11d48')+'">'+money(t.v)+'</td></tr>'; }).join('')
+   +'</tbody></table></div></details>';
+  host.innerHTML=h;
+}
+function montarFin(){
+  var bar=document.querySelector('#page-financeiro .fst[data-fst="planilha"]'); if(!bar || document.querySelector('.fst[data-fst="extrato"]')) return;
+  var b=document.createElement('button'); b.className='fst'; b.setAttribute('data-fst','extrato'); b.innerHTML='🏦 Extrato do banco';
+  b.onclick=function(){ switchFinTab(b,'extrato'); }; bar.parentNode.insertBefore(b, bar.nextSibling);
+  var ref=$('finsec-faturamento')||document.querySelector('.fin-sub-section');
+  var sec=document.createElement('div'); sec.className='fin-sub-section'; sec.id='finsec-extrato';
+  sec.innerHTML='<style>#c89-extrato select,#c89-extrato input{background:#fff!important;color:#0f172a!important;border:1px solid #e2e8f0!important}</style><div id="c89-extrato" style="background:#f5f7fb;--bg:#f5f7fb;--card:#fff;--border:#e2e8f0;--txt:#0f172a;--txt2:#475569;--txt3:#64748b;color:#0f172a;border-radius:16px;padding:18px;font-family:Inter,DM Sans,sans-serif"></div>';
+  ref.parentNode.appendChild(sec);
+}
+
+// ── Envolve funções existentes ──
+function wrap(name, fn){ var o=window[name]; if(typeof o!=='function') return; window[name]=fn(o); }
+wrap('setCRMTab', function(orig){ return function(tab, el){
+  var sec=$('crm-section-contatos');
+  if(tab==='contatos'){
+    orig.call(this,'carteira',null); var c=$('crm-section-carteira'); if(c) c.style.display='none';
+    document.querySelectorAll('.crm-tab').forEach(function(b){ b.classList.remove('on'); }); if(el) el.classList.add('on');
+    if(sec) sec.style.display='block'; window.crmTab='contatos'; renderContatos(); return;
+  }
+  if(sec) sec.style.display='none'; return orig.apply(this, arguments);
+}; });
+wrap('renderCRM', function(orig){ return function(){ montarAba(); var r=orig.apply(this, arguments); try{ if(window.crmTab==='contatos'){ var c=$('crm-section-carteira'); if(c) c.style.display='none'; renderContatos(); } else { var D=contatos(), b=$('ctab-count-contatos'); if(b) b.textContent=D.itens.filter(function(c){ return c.tipo==='lead'; }).length; } }catch(e){} return r; }; });
+wrap('switchFinTab', function(orig){ return function(el,id){
+  if(id==='extrato'){ document.querySelectorAll('.fst').forEach(function(b){ b.classList.remove('on'); }); el.classList.add('on'); document.querySelectorAll('.fin-sub-section').forEach(function(s){ s.classList.remove('on'); }); $('finsec-extrato').classList.add('on'); renderExtrato(); return; }
+  return orig.apply(this, arguments);
+}; });
+function init(){ montarAba(); montarFin(); }
+if(document.readyState!=='loading') init(); else document.addEventListener('DOMContentLoaded', init);
+window.__c89={acharAlunoPorNome:acharAlunoPorNome,pagamentos:pagamentos,categoria:categoria,renderExtrato:renderExtrato,renderContatos:renderContatos};
 })();
 
 </script>
