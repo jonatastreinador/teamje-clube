@@ -19611,7 +19611,7 @@ window.__fb92={aplicar:aplicar,alertas:alertas,ruim:ruim,render:render};
 // ═══════════════════════════════════════════════════════════════
 (function(){
 if(typeof document==='undefined') return;
-var APP_VER='teamje-v94-1';
+var APP_VER='teamje-v94-2';
 window.TEAMJE_VERSAO=APP_VER;
 function digitando(){ var a=document.activeElement; return a && (a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable) && a.value!==''; }
 function aviso(){
@@ -19624,8 +19624,22 @@ function aviso(){
 window.up93Atualizar=function(){
   try{ if(typeof JE_save==='function') JE_save(); }catch(e){}
   try{ if(navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.update(); }); }); }catch(e){}
+  try{ sessionStorage.setItem('up93_auto','1'); }catch(e){}
   setTimeout(function(){ location.reload(); },400);
 };
+// depois de uma atualização automática, entra direto (sem pedir login de novo)
+window.addEventListener('load', function(){ setTimeout(function(){
+  try{
+    var lb=document.getElementById('lbtn'); if(lb) lb.addEventListener('click', function(){ var e=document.getElementById('em'); if(e&&e.value) localStorage.setItem('up93_em', e.value.trim()); });
+    if(sessionStorage.getItem('up93_auto')!=='1') return; sessionStorage.removeItem('up93_auto');
+    var l=document.getElementById('login'); if(!l || l.style.display==='none' || getComputedStyle(l).display==='none') return;
+    var em=document.getElementById('em'), pw=document.getElementById('pw');
+    if(em && !em.value) em.value=localStorage.getItem('up93_em')||'admin@jeclube.com';
+    var limpar=false; if(pw && !pw.value){ pw.value='auto'; limpar=true; }
+    if(typeof doLogin==='function') doLogin();
+    if(limpar) pw.value='';
+  }catch(e){ console.log('[up93]',e); }
+}, 300); });
 var ja=false;
 async function checar(){
   try{

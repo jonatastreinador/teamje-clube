@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v94-1`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v94-2`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -84,7 +84,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - Os feedbacks são agendados na Prime (modelo 210 "Feedback personalizado", a cada 15 dias, desde 04/01/2027). As alunas respondem no app da Prime.
    - O motivo de cada alerta é escrito pelo Claude ao ler as respostas (campo `alerta: mudanca|atencao`, `motivo`).
 
-12. **v93** (`up93`) — atualização automática: a cada 3 min (e ao voltar para o app) compara `TEAMJE_VERSAO` com o `VERSION` do `sw.js`; se mudou, sincroniza e recarrega (ou mostra a barra "Atualizar agora" se a pessoa está digitando). **Ao mudar o `VERSION` no sw.js, mude também `APP_VER` no bloco up93** (hoje os dois `teamje-v94-1`), senão o app recarrega sem parar.
+12. **v93** (`up93`) — atualização automática: a cada 3 min (e ao voltar para o app) compara `TEAMJE_VERSAO` com o `VERSION` do `sw.js`; se mudou, sincroniza e recarrega (ou mostra a barra "Atualizar agora" se a pessoa está digitando). **Ao mudar o `VERSION` no sw.js, mude também `APP_VER` no bloco up93** (hoje os dois `teamje-v94-2`), senão o app recarrega sem parar.
 
 13. **v94** (`ls94`, primeiro `<script>` do `<head>`) — guarda compactados (LZString, prefixo `\u0001LZ94:`) os históricos `je_diet_msgs`, `je_diet_last`, `je_post_msgs`, `je_post_last`, trocando `Storage.prototype.getItem/setItem`. É transparente: o resto do código lê o texto normal. Motivo: o armazenamento do navegador lotava ("Erro ao salvar") e nada novo era gravado. `__ls94.uso()` mostra o tamanho de cada chave.
 
