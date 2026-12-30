@@ -17330,7 +17330,7 @@ if(document.readyState!=='loading') montarMenuMobile();
 'use strict';
 var TABLE = 'teamje_records';
 var META_KEY = 'je_sync_meta';
-var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg','crm88_contatos','crm88_extrato','tk91_cfg','al91_resolvidos'];
+var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg','crm88_contatos','crm88_extrato','tk91_cfg','al91_resolvidos','fb92_prime','fb92_ok'];
 var KV_GLOBALS = ['PLAN_PRICES','WPP_TEMPLATES','SHEET_YEAR'];
 // Mapas sincronizados item a item (um registro por chave): planilha diária e históricos de dieta/postural por aluno
 var MAPS = [{n:'sheetData',glob:'sheetData'},
@@ -19349,6 +19349,215 @@ if(HAS_DOM){
 function renderTudo(){ try{ window.renderTaskPage(); }catch(e){} try{ renderAlertas(); badgeAlertas(); }catch(e){} }
 
 window.__tk91 = {aplicarTreinos:aplicarTreinos,sincronizar:sincronizar,listaAlertas:listaAlertas,tipoDe:tipoDe,cfg:cfg};
+})();
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v92 — Feedbacks do PrimeCoaching dentro da aba Feedbacks
+// Abas novas: "📱 Prime" (quem respondeu, quem falta, resumo) e
+// "🚨 Alertas" (alunos que pedem mudança ou precisam de atenção).
+// Dados: localStorage.fb92_prime (arquivo teamje-prime-feedbacks gerado
+// pelo Claude com o conector) e fb92_ok (alertas resolvidos). Sincronizam via KV_LS.
+// ═══════════════════════════════════════════════════════════════
+(function(){
+if(typeof document==='undefined') return;
+function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function br(d){ if(!d) return '—'; var p=String(d).slice(0,10).split('-'); return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:d; }
+function norm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function lsGet(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function toast(m,t){ try{ showToast(m,t||'success'); }catch(e){} }
+function pn(n){ return String(n||'').trim().split(/\s+/)[0]||''; }
+function hoje(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+function dados(){ return lsGet('fb92_prime',null); }
+function oks(){ return lsGet('fb92_ok',{}); }
+function syncNuvem(){ try{ JE_save(); }catch(e){} try{ if(window.__jeSync&&window.__jeSync.syncNow) window.__jeSync.syncNow(); }catch(e){} }
+
+function aluno(cid, nome){
+  var S=window.students||[], c=String(cid||'');
+  var a=S.filter(function(s){ return c && (String(s.primecoaching_consultoria_id||'')===c || (s.primecoaching_consultoria_ids||[]).map(String).indexOf(c)>-1 || (s.planos||[]).some(function(p){ return String(p.consultoriaId||'')===c; })); })[0];
+  if(a) return a;
+  var n=norm(nome); return S.filter(function(s){ return norm(s.nome)===n; })[0];
+}
+function wpp(s, msg){
+  var tel=String((s&&s.tel)||'').replace(/\D/g,''); if(tel.length===10||tel.length===11) tel='55'+tel;
+  if(!tel){ toast('Aluno sem WhatsApp cadastrado','error'); return; }
+  window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(msg||''),'_blank');
+}
+
+// ── importar ────────────────────────────────────────────────────
+function aplicar(obj){
+  if(!obj || obj.tipo!=='teamje-prime-feedbacks') throw new Error('Arquivo não é de feedbacks do PrimeCoaching');
+  var atual=dados(), mapa={};
+  if(atual && atual.respostas) atual.respostas.forEach(function(r){ mapa[r.id]=r; });
+  obj.respostas.forEach(function(r){ mapa[r.id]=r; });           // junta com os antigos, sem duplicar
+  obj.respostas = Object.keys(mapa).map(function(k){ return mapa[k]; }).sort(function(a,b){ return String(b.env).localeCompare(String(a.env)); });
+  lsSet('fb92_prime', obj); syncNuvem(); render(); badge();
+  return {respostas:obj.respostas.length, naoResponderam:obj.naoResponderam.length, alertas:alertas().length};
+}
+window.fb92Aplicar = aplicar;
+window.fb92Ler = function(inp){
+  var f=inp.files&&inp.files[0]; if(!f) return; var r=new FileReader();
+  r.onload=function(){ try{ var x=aplicar(JSON.parse(r.result)); toast('Feedbacks atualizados: '+x.respostas+' respostas · '+x.alertas+' alerta(s)'); }catch(e){ toast(e.message,'error'); } inp.value=''; };
+  r.readAsText(f);
+};
+
+// ── análise simples das respostas ───────────────────────────────
+var NEG=/\bnao\b|menos|mais ou menos|\b[1-7]0 ?%|\b[5-8]0\b|cansad|dificuldade|pouco|as vezes|as vzs|fraqueza|sono!|sem motiva|exaustiv|dores|falhei|medica/;
+function ruim(i, txt){
+  var t=norm(txt); if(!t) return null;
+  if(i===6) return Number(t)<4;                       // nota
+  if(i===7) return null;                              // observação livre
+  if(i===4 && /dormindo bem|durmo bem|dormu bem|durmu bem|perfeit/.test(t) && !/medica|nao durmo/.test(t)) return false;
+  if(i===5 && /^(sim|tenho energia|bastante|muito melhor|tranquilo|dboa)/.test(t)) return false;
+  if(i===5 && t==='nao') return true;
+  return NEG.test(t);
+}
+function alertas(){
+  var d=dados(); if(!d) return []; var ok=oks();
+  return d.respostas.filter(function(r){ return r.alerta; }).map(function(r){ r._ok=!!ok[r.id]; return r; });
+}
+function ultimaPorAluno(d){ var m={}; d.respostas.forEach(function(r){ var k=r.cid||norm(r.nome); if(!m[k] || r.env>m[k].env) m[k]=r; }); return Object.keys(m).map(function(k){ return m[k]; }); }
+
+// ── telas ───────────────────────────────────────────────────────
+var filtro='todos', busca='', alF='abertos', alSel={};
+var CSS='.fb92-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}'
+ +'.fb92-k div{background:var(--bg2,#151b26);border:1px solid var(--border,#2a3140);border-radius:12px;padding:12px 14px}'
+ +'.fb92-k b{display:block;font-size:22px}.fb92-k span{font-size:11px;color:var(--txt3);text-transform:uppercase;letter-spacing:.6px}'
+ +'.fb92-card{background:var(--bg2,#151b26);border:1px solid var(--border,#2a3140);border-radius:12px;margin-bottom:10px;overflow:hidden}'
+ +'.fb92-h{display:flex;gap:10px;align-items:center;padding:12px 14px;cursor:pointer;flex-wrap:wrap}.fb92-b{display:none;padding:0 14px 12px}.fb92-card.open .fb92-b{display:block}'
+ +'.fb92-qa{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13px;padding:6px 0;border-top:1px solid var(--border,#2a3140)}.fb92-qa .q{color:var(--txt3)}'
+ +'.fb92-qa .neg{color:#f87171}.fb92-tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px}'
+ +'.fb92-sec{font-size:12px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--txt3);margin:18px 0 8px}'
+ +'.fb92-bar{height:8px;border-radius:6px;background:var(--border2,#334);overflow:hidden;flex:1}.fb92-bar i{display:block;height:100%;background:#22c55e}'
+ +'@media(max-width:600px){.fb92-qa{grid-template-columns:1fr}.fb92-qa .q{margin-top:6px}}';
+
+function montarAbas(){
+  var nav=document.getElementById('fb-subnav'); if(!nav || document.getElementById('fb-tab-prime92')) return;
+  var st=document.createElement('style'); st.textContent=CSS; document.head.appendChild(st);
+  nav.insertAdjacentHTML('afterbegin','<button class="fb-tab-btn" data-fbtab="prime92" onclick="fbShowTab(\'prime92\',this)">📱 Prime: respostas</button>'
+    +'<button class="fb-tab-btn" data-fbtab="alertas92" onclick="fbShowTab(\'alertas92\',this)">🚨 Alertas <span id="fb92-nal" class="task-counter"></span></button>');
+  var ref=document.getElementById('fb-tab-questionarios');
+  ref.insertAdjacentHTML('beforebegin','<div id="fb-tab-prime92" class="fb-tab-content"></div><div id="fb-tab-alertas92" class="fb-tab-content"></div>');
+}
+
+window.fb92Abrir = function(id){ var c=document.getElementById('fb92-c'+id); if(c) c.classList.toggle('open'); };
+window.fb92Filtro = function(f){ filtro=f; render(); };
+window.fb92Busca = function(v){ busca=v; render(); var i=document.getElementById('fb92-busca'); if(i){ i.focus(); i.setSelectionRange(v.length,v.length); } };
+window.fb92Wpp = function(id){
+  var d=dados(); var r=d&&d.respostas.filter(function(x){ return x.id===id; })[0]; if(!r) return;
+  wpp(aluno(r.cid,r.nome), 'Oi, '+pn(r.nome)+'! Li o seu feedback 💪 ');
+};
+window.fb92Cobrar = function(i){
+  var d=dados(); var n=d&&d.naoResponderam[i]; if(!n) return;
+  wpp(aluno(null,n.nome), 'Oi, '+pn(n.nome)+'! Seu feedback está esperando lá no app 📲 Leva 2 minutinhos e me ajuda muito a ajustar seu treino e dieta. Consegue responder hoje? 💪');
+};
+
+function qa(r, perg){
+  return perg.map(function(q,i){ var v=r.r[i]; var neg=ruim(i,v);
+    return '<div class="q">'+esc(q)+'</div><div'+(neg?' class="neg"':'')+'>'+(v==null||v===''?'<span style="color:var(--txt3)">—</span>':esc(i===6?'⭐ '+v+'/5':v))+'</div>'; }).join('');
+}
+function cartao(r, perg, extra){
+  var tag = r.alerta==='mudanca' ? '<span class="fb92-tag" style="background:rgba(251,191,36,.15);color:#fbbf24">Pede mudança</span>'
+          : r.alerta==='atencao' ? '<span class="fb92-tag" style="background:rgba(248,113,113,.15);color:#f87171">Atenção</span>' : '';
+  return '<div class="fb92-card" id="fb92-c'+r.id+'"><div class="fb92-h" onclick="fb92Abrir('+r.id+')">'+(extra||'')
+    +'<div style="flex:1;min-width:150px"><div style="font-weight:700">'+esc(r.nome)+'</div><div style="font-size:12px;color:var(--txt3)">Respondeu '+br(r.env)+' · agendado '+br(r.ag)+(r.peso?' · '+esc(r.peso)+' kg':'')+'</div>'
+    +(r.motivo?'<div style="font-size:12px;margin-top:4px">'+esc(r.motivo)+'</div>':'')+'</div>'
+    +tag+(r.lido?'':'<span class="fb92-tag" style="background:rgba(99,102,241,.15);color:#818cf8">Não lido</span>')
+    +'<span style="font-weight:700">⭐ '+esc(r.r[6]||'—')+'</span>'
+    +'<button class="btn btn-sm" onclick="event.stopPropagation();fb92Wpp('+r.id+')">💬</button></div>'
+    +'<div class="fb92-b"><div class="fb92-qa">'+qa(r,perg)+'</div></div></div>';
+}
+
+function render(){
+  montarAbas();
+  var el=document.getElementById('fb-tab-prime92'); if(!el) return;
+  var d=dados();
+  var topo='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><span style="font-size:13px;color:var(--txt3);flex:1;min-width:200px">'
+    +(d?'Dados da Prime de '+br(d.geradoEm)+' ('+esc(d.periodo)+'). Próximo envio agendado: '+br(d.proximo)+', a cada '+d.agendadoCada+' dias.':'Nenhum dado da Prime ainda.')
+    +' Para atualizar, peça ao Claude: "traz os feedbacks da Prime".</span>'
+    +'<label class="btn btn-sm" style="cursor:pointer">🔄 Importar arquivo<input type="file" accept=".json" style="display:none" onchange="fb92Ler(this)"></label></div>';
+  if(!d){ el.innerHTML=topo; renderAlertas(); return; }
+  var R=d.respostas, perg=d.perguntas, ult=ultimaPorAluno(d);
+  var naoDist={}; d.naoResponderam.forEach(function(n){ naoDist[norm(n.nome)]=1; });
+  var notas=R.map(function(r){ return Number(r.r[6]); }).filter(function(n){ return n>0; });
+  var media=notas.length?(notas.reduce(function(a,b){ return a+b; },0)/notas.length):0;
+  var h=topo+'<div class="fb92-k">'
+    +'<div><b style="color:#22c55e">'+ult.length+'</b><span>Alunos que responderam</span></div>'
+    +'<div><b>'+R.length+'</b><span>Feedbacks recebidos</span></div>'
+    +'<div><b style="color:#f87171">'+Object.keys(naoDist).length+'</b><span>Não responderam ('+d.naoResponderam.length+' feedbacks)</span></div>'
+    +'<div><b style="color:#818cf8">'+R.filter(function(r){ return !r.lido; }).length+'</b><span>Respondidos e não lidos</span></div>'
+    +'<div><b style="color:#fbbf24">'+media.toFixed(1)+'</b><span>Nota média da consultoria</span></div>'
+    +'<div><b style="color:#fb923c">'+alertas().filter(function(a){ return !a._ok; }).length+'</b><span>Alertas abertos</span></div></div>';
+  // resumo por tema (última resposta de cada aluno)
+  h+='<div class="fb92-sec">📊 Resumo (última resposta de cada aluno)</div><div class="cd" style="padding:14px 16px">';
+  [0,1,2,3,4,5].forEach(function(i){
+    var v=ult.map(function(r){ return ruim(i,r.r[i]); }).filter(function(x){ return x!==null; });
+    var bem=v.filter(function(x){ return !x; }).length, pct=v.length?Math.round(bem/v.length*100):0;
+    h+='<div style="display:flex;align-items:center;gap:10px;margin:7px 0;font-size:13px"><span style="width:120px">'+esc(perg[i])+'</span><div class="fb92-bar"><i style="width:'+pct+'%;background:'+(pct>=70?'#22c55e':pct>=50?'#fbbf24':'#f87171')+'"></i></div><span style="width:110px;text-align:right">'+bem+' de '+v.length+' bem ('+pct+'%)</span></div>';
+  });
+  var fracos=[1,2,3,5].map(function(i){ return [i, ult.filter(function(r){ return ruim(i,r.r[i]); }).length]; }).sort(function(a,b){ return b[1]-a[1]; });
+  h+='<div style="font-size:13px;margin-top:10px;color:var(--txt2)">👉 Onde mais tem dificuldade: <b>'+fracos.slice(0,3).filter(function(f){ return f[1]; }).map(function(f){ return esc(perg[f[0]])+' ('+f[1]+')'; }).join(', ')+'</b>.</div></div>';
+  // respostas
+  var lista=R.filter(function(r){ return (filtro==='todos'||(filtro==='naolidos'&&!r.lido)||(filtro==='alerta'&&r.alerta)) && (!busca||norm(r.nome).indexOf(norm(busca))>-1); });
+  h+='<div class="fb92-sec">✅ Quem respondeu</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'
+    +[['todos','Todos',R.length],['naolidos','Não lidos',R.filter(function(r){ return !r.lido; }).length],['alerta','Com alerta',R.filter(function(r){ return r.alerta; }).length]]
+      .map(function(f){ return '<button class="ftab'+(filtro===f[0]?' on':'')+'" onclick="fb92Filtro(\''+f[0]+'\')">'+f[1]+' <span class="task-counter">'+f[2]+'</span></button>'; }).join('')
+    +'<input id="fb92-busca" placeholder="🔎 Buscar aluno" value="'+esc(busca)+'" oninput="fb92Busca(this.value)" style="flex:1;min-width:150px;height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--border2,#334);background:transparent;color:inherit"></div>'
+    +'<div style="font-size:12px;color:var(--txt3);margin-bottom:8px">Toque no aluno para ver todas as respostas. Em vermelho: pontos de atenção.</div>'
+    +(lista.map(function(r){ return cartao(r,perg); }).join('')||'<div style="padding:20px;color:var(--txt3)">Nenhum feedback aqui.</div>');
+  // não responderam
+  h+='<div class="fb92-sec">⏳ Quem não respondeu (passou o prazo de '+d.prazoDias+' dias)</div><div class="cd">'
+    +d.naoResponderam.map(function(n,i){ return '<div class="ai"><div style="flex:1"><div class="anm">'+esc(n.nome)+'</div><div class="adt">Feedback esperado em '+br(n.esperado)+'</div></div><button class="btn btn-sm" onclick="fb92Cobrar('+i+')">💬 Cobrar</button></div>'; }).join('')
+    +'</div><div style="font-size:12px;color:var(--txt3);margin-top:6px">Feedbacks agendados nos últimos 15 dias ainda estão no prazo e não aparecem aqui.</div>';
+  el.innerHTML=h;
+  renderAlertas();
+}
+
+// ── alertas ─────────────────────────────────────────────────────
+window.fb92AlF = function(f){ alF=f; alSel={}; renderAlertas(); };
+window.fb92AlSel = function(id,on){ if(on) alSel[id]=1; else delete alSel[id]; };
+window.fb92AlTodos = function(on){ document.querySelectorAll('#fb-tab-alertas92 .fb92-ck').forEach(function(c){ c.checked=!!on; if(on) alSel[c.dataset.id]=1; else delete alSel[c.dataset.id]; }); };
+window.fb92AlAcao = function(acao){
+  var ids=Object.keys(alSel); if(!ids.length){ toast('Selecione pelo menos um alerta','error'); return; }
+  var ok=oks(), A=alertas(), n=0;
+  A.forEach(function(a){
+    if(!alSel[a.id]) return; n++;
+    if(acao==='resolver') ok[a.id]=hoje();
+    else if(acao==='reabrir') delete ok[a.id];
+    else if(acao==='tarefa'){ var s=aluno(a.cid,a.nome);
+      tasks.push({id:nextTaskId++,titulo:(a.alerta==='mudanca'?'Ajustar plano (pedido no feedback) — ':'Conversar sobre o feedback — ')+a.nome,cat:a.alerta==='mudanca'?'treino':'mensagem',
+        data:hoje(),studentId:s?s.id:null,obs:a.motivo,done:false,createdAt:hoje()}); }
+  });
+  lsSet('fb92_ok',ok); alSel={}; syncNuvem(); render(); badge(); try{ updateTaskBadge(); }catch(e){}
+  toast(acao==='resolver'?'✅ '+n+' alerta(s) resolvido(s)':acao==='tarefa'?'📌 '+n+' tarefa(s) criada(s)':n+' alerta(s) reaberto(s)');
+};
+function renderAlertas(){
+  var el=document.getElementById('fb-tab-alertas92'); if(!el) return;
+  var d=dados(), A=alertas(), ab=A.filter(function(a){ return !a._ok; });
+  var vis=A.filter(function(a){ return alF==='resolvidos'?a._ok:(!a._ok && (alF==='abertos'||a.alerta===alF)); });
+  var h='<div style="font-size:13px;color:var(--txt3);margin-bottom:12px">Alunos que pediram alguma mudança ou atualização no feedback, ou que mostraram que não estão conseguindo seguir o plano.</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'
+    +[['abertos','Todos abertos',ab.length],['mudanca','🔧 Pede mudança',ab.filter(function(a){ return a.alerta==='mudanca'; }).length],['atencao','⚠️ Atenção',ab.filter(function(a){ return a.alerta==='atencao'; }).length],['resolvidos','✅ Resolvidos',A.length-ab.length]]
+      .map(function(f){ return '<button class="ftab'+(alF===f[0]?' on':'')+'" onclick="fb92AlF(\''+f[0]+'\')">'+f[1]+' <span class="task-counter">'+f[2]+'</span></button>'; }).join('')+'</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px"><label style="display:flex;gap:6px;align-items:center;font-weight:700;font-size:13px;cursor:pointer"><input type="checkbox" onchange="fb92AlTodos(this.checked)" style="width:17px;height:17px"> Selecionar todos</label>'
+    +(alF==='resolvidos'?'<button class="btn btn-sm" onclick="fb92AlAcao(\'reabrir\')">↩️ Reabrir</button>'
+      :'<button class="btn btn-sm btn-primary" onclick="fb92AlAcao(\'resolver\')">✅ Resolver</button><button class="btn btn-sm" onclick="fb92AlAcao(\'tarefa\')">📌 Virar tarefa</button><button class="btn btn-sm" onclick="fb92AlAcao(\'resolver\')" style="color:var(--red)">🗑️ Apagar</button>')+'</div>';
+  h+= vis.map(function(a){ return cartao(a, d.perguntas, '<input type="checkbox" class="fb92-ck" data-id="'+a.id+'" '+(alSel[a.id]?'checked ':'')+'onclick="event.stopPropagation()" onchange="fb92AlSel(this.dataset.id,this.checked)" style="width:17px;height:17px">'); }).join('')
+    || '<div style="padding:28px;text-align:center;color:var(--txt3)">'+(alF==='resolvidos'?'Nenhum alerta resolvido.':'✅ Nenhum alerta aberto!')+'</div>';
+  el.innerHTML=h; badge();
+}
+function badge(){
+  var n=alertas().filter(function(a){ return !a._ok; }).length;
+  var b=document.getElementById('fb92-nal'); if(b){ b.textContent=n||''; b.style.background=n?'var(--red)':''; b.style.color=n?'#fff':''; }
+}
+
+var _show=window.fbShowTab;
+window.fbShowTab=function(tab,btn){ var r=_show.apply(this,arguments); if(tab==='prime92'||tab==='alertas92') render(); return r; };
+var _go=window.goPage;
+window.goPage=function(p){ var r=_go.apply(this,arguments); if(p==='feedbacks'){ try{ render(); var on=document.querySelector('#fb-subnav .fb-tab-btn.on'); if(on && on.dataset.fbtab==='questionarios' && dados()) fbShowTab('prime92',document.querySelector('[data-fbtab=prime92]')); }catch(e){ console.log('[fb92]',e); } } return r; };
+window.addEventListener('load',function(){ setTimeout(function(){ try{ montarAbas(); badge(); }catch(e){} },1200); });
+window.__fb92={aplicar:aplicar,alertas:alertas,ruim:ruim,render:render};
 })();
 </script>
 </body>

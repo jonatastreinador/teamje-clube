@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v91-2`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v92-1`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -77,6 +77,12 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - Tarefa automática nova `auto91:'treino-repetido'` (treino sem trocar há N dias, padrão 30, `localStorage.tk91_cfg`), id `1e9+id*10+5`; não duplica com treino-vencer/montar-treino.
    - Alertas com seleção, Resolver/Apagar (some até a situação mudar, `localStorage.al91_resolvidos`), Virar tarefa, e filtros; tipos novos "Sem treino" e "Treino repetido".
 
+11. **v92** (`fb92`) — Feedbacks do PrimeCoaching na aba Feedbacks:
+   - Abas novas "📱 Prime: respostas" (quem respondeu, quem não respondeu, não lidos, nota média, resumo por tema, respostas completas, botão WhatsApp para cobrar) e "🚨 Alertas" (pede mudança / atenção, com seleção, Resolver/Apagar, Virar tarefa).
+   - Dados em `localStorage.fb92_prime` (arquivo `teamje-prime-feedbacks` gerado pelo Claude com o conector; `fb92Aplicar(obj)` junta sem duplicar) e `fb92_ok` (alertas resolvidos). Os dois sincronizam via `KV_LS`.
+   - Os feedbacks são agendados na Prime (modelo 210 "Feedback personalizado", a cada 15 dias, desde 04/01/2027). As alunas respondem no app da Prime.
+   - O motivo de cada alerta é escrito pelo Claude ao ler as respostas (campo `alerta: mudanca|atencao`, `motivo`).
+
 ## Regras de trabalho combinadas com o Jonatas
 - **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.
 - **A aba Dieta (IA de nutrição e PDF) é sensível:** não mexer sem pedido explícito. No PC, o PDF usa `window.print()` e deve continuar assim.
@@ -94,4 +100,5 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - Trocar o login falso por login real.
 - Proteger com RLS as tabelas antigas do Supabase.
 - Trocar o fetch direto da Anthropic no front-end por `/api/anthropic`.
+- Sistema próprio de feedbacks (página com link e marca TEAMJE, agendamento e respostas na nuvem): pedido, ainda não feito.
 - Sugerido e ainda não pedido: preencher a Planilha Anual sozinha a partir dos planos vendidos.
