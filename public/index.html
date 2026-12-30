@@ -18242,5 +18242,467 @@ var tick=0;
 setInterval(function(){ if(document.visibilityState!=='visible') return; var l=el('login'); if(l&&l.style.display!=='none') return; tick++; if(ativa()||tick%15===0) sessao().then(function(s){ if(s||ativa()&&S.conf) carregar(); }); },20000);
 })();
 </script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v88 — CRM claro e organizado + Carteira de clientes (PrimeCoaching) + importação de conversas do WhatsApp
+// Só acrescenta: usa as funções do CRM original e envolve setCRMTab / renderCRMBoard / buildLeadCard.
+// ═══════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+function $(id){ return document.getElementById(id); }
+function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function digits(v){ return String(v==null?'':v).replace(/\D/g,''); }
+function phoneKey(v){ var d=digits(v); if(d.length>11 && d.indexOf('55')===0) d=d.slice(2); if(d.length<10) return ''; return d.slice(0,2)+d.slice(-8); }
+function pad(n){ return (n<10?'0':'')+n; }
+function hoje(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function diasAte(d){ if(!d) return null; var n=new Date(); n.setHours(0,0,0,0); return Math.round((new Date(d+'T00:00')-n)/86400000); }
+function fmtBR(d){ if(!d) return '—'; var p=String(d).split('-'); return p.length===3? p[2]+'/'+p[1]+'/'+p[0] : d; }
+function money(v){ return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function money0(v){ return 'R$ '+Math.round(Number(v)||0).toLocaleString('pt-BR'); }
+function uid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function toast(m,t){ try{ showToast(m,t||'success'); }catch(e){} }
+function S(){ return window.students||[]; }
+function L(){ return window.leads||[]; }
+
+// ── 1. Visual: CRM claro, fonte Inter ──────────────────────────
+(function(){
+  var lk=document.createElement('link'); lk.rel='stylesheet';
+  lk.href='https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap'; document.head.appendChild(lk);
+  var st=document.createElement('style'); st.id='crm88-css';
+  st.textContent = [
+  '#page-crm,#modal-lead,.c88-modal{--bg:#f5f7fb;--bg2:#eef2f7;--card:#ffffff;--card2:#f8fafc;--border:#e2e8f0;--border2:#cbd5e1;--txt:#0f172a;--txt2:#475569;--txt3:#64748b;--txt4:#94a3b8;--green:#16a34a;--yellow:#d97706;--red:#e11d48;--blue3:#2563eb;--blue2:#2563eb;--blue-sub:rgba(37,99,235,.08);font-family:"Inter","DM Sans",system-ui,sans-serif;color:var(--txt)}',
+  '#page-crm.active{background:var(--bg);border-radius:18px;padding:22px 24px 28px;margin:-6px 0 0;min-height:calc(100vh - 110px)}',
+  '#page-crm .page-title{font-family:"Inter",sans-serif;font-weight:800;letter-spacing:-.4px;font-size:24px;color:var(--txt)}',
+  '#page-crm .page-title span{color:var(--blue3)!important}',
+  '#page-crm .crm-wpp-banner,#page-crm .page-header button[onclick="wppSimularMensagem()"]{display:none!important}',
+  '#page-crm .search-bar{background:#fff;border:1px solid var(--border)}',
+  '#page-crm .search-bar input{color:var(--txt);font-family:inherit}',
+  '#page-crm .crm-kpi,#page-crm .crm-col,#page-crm .crm-list-item,#page-crm .lead-card{background:#fff;border:1px solid var(--border);box-shadow:0 1px 2px rgba(15,23,42,.04)}',
+  '#page-crm .crm-kpi-num{font-family:"Inter",sans-serif!important;font-weight:800;letter-spacing:-.5px}',
+  '#page-crm .crm-kpi-lbl{font-weight:600;color:var(--txt3)}',
+  '#page-crm .crm-col{background:var(--bg2)}',
+  '#page-crm .crm-col-title{font-weight:700;font-family:inherit}',
+  '#page-crm .lead-card:hover{box-shadow:0 6px 18px rgba(15,23,42,.08)}',
+  '#page-crm .lead-name{font-weight:700;color:var(--txt);font-family:inherit}',
+  '#page-crm .lead-tag.objetivo,#page-crm .lead-tag.cold{background:#eef2f7;color:var(--txt2)}',
+  '#page-crm .lead-tag.hot{background:#ffe4e6;color:#be123c}',
+  '#page-crm .lead-tag.warm{background:#fef3c7;color:#b45309}',
+  '#page-crm .lead-btn:hover{background:#eef2f7}',
+  '#page-crm .crm-tab{font-family:inherit;font-weight:600;color:var(--txt3)}',
+  '#page-crm .crm-tab.on{color:var(--blue3)}',
+  '#page-crm .crm-tab-count{background:#e2e8f0;color:var(--txt2)}',
+  '#page-crm .btn-secondary{background:#fff;border-color:var(--border);color:var(--txt)}',
+  '#modal-lead .lead-modal{background:#fff;border-color:var(--border)}',
+  '#modal-lead input,#modal-lead select,#modal-lead textarea,.c88-modal input,.c88-modal select{background:#fff;color:var(--txt);border:1px solid var(--border)}',
+  '.c88-bar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}',
+  '.c88-act{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 14px;cursor:pointer;flex:1 1 260px;text-align:left;font:inherit;color:var(--txt)}',
+  '.c88-act:hover{border-color:var(--blue3);box-shadow:0 4px 14px rgba(37,99,235,.10)}',
+  '.c88-act b{display:block;font-size:13px}.c88-act small{display:block;color:var(--txt3);font-size:11.5px;margin-top:2px}',
+  '.c88-ico{width:38px;height:38px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0}',
+  '.c88-chips{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 16px}',
+  '.c88-chip{border:1px solid var(--border);background:#fff;color:var(--txt2);border-radius:999px;padding:6px 12px;font:600 12px Inter,sans-serif;cursor:pointer}',
+  '.c88-chip.on{background:var(--blue3);border-color:var(--blue3);color:#fff}',
+  '.c88-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}',
+  '.c88-kpi{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px 16px;cursor:pointer}',
+  '.c88-kpi .n{font-size:22px;font-weight:800;letter-spacing:-.5px;white-space:nowrap}.c88-kpi .l{font-size:11.5px;color:var(--txt3);font-weight:600;margin-top:2px}',
+  '.c88-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}',
+  '.c88-filters select,.c88-filters input{border:1px solid var(--border);background:#fff;color:var(--txt);border-radius:10px;padding:8px 10px;font:500 13px Inter,sans-serif}',
+  '.c88-table{width:100%;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid var(--border);border-radius:14px;overflow:hidden;font-size:13px}',
+  '.c88-table th{background:#f1f5f9;color:var(--txt3);font-size:11px;text-transform:uppercase;letter-spacing:.5px;text-align:left;padding:10px 12px;font-weight:700;white-space:nowrap}',
+  '.c88-table td{padding:10px 12px;border-top:1px solid var(--border);vertical-align:middle}',
+  '.c88-table tr:hover td{background:#f8fafc}',
+  '.c88-pill{display:inline-block;border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}',
+  '.p-red{background:#ffe4e6;color:#be123c}.p-amb{background:#fef3c7;color:#b45309}.p-grn{background:#dcfce7;color:#15803d}.p-gry{background:#e2e8f0;color:#475569}.p-blu{background:#dbeafe;color:#1d4ed8}.p-pur{background:#f3e8ff;color:#7e22ce}',
+  '.c88-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}',
+  '.c88-mini{border:1px solid var(--border);background:#fff;border-radius:8px;padding:5px 9px;font:600 12px Inter,sans-serif;cursor:pointer;color:var(--txt);white-space:nowrap}',
+  '.c88-modal{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}',
+  '.c88-box{background:#fff;border-radius:18px;max-width:880px;width:100%;max-height:90vh;overflow:auto;padding:22px;box-shadow:0 24px 64px rgba(15,23,42,.25)}',
+  '.c88-box h3{margin:0 0 4px;font-size:18px;font-weight:800}.c88-box p{color:var(--txt2);font-size:13px;margin:0 0 12px}',
+  '.lead-await{display:inline-block;margin:4px 0 2px;background:#fef3c7;color:#b45309;border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:700}',
+  '@media(max-width:820px){#page-crm.active{padding:14px 12px 20px;border-radius:0;margin:-10px -10px 0}.c88-table{font-size:12px}.c88-hide-m{display:none}}'
+  ].join('\n');
+  document.head.appendChild(st);
+})();
+
+// ── 2. Estrutura: barra de ações, aba Carteira e filtros de temperatura ──
+var tempFiltro='todos';
+function montar(){
+  var pg=$('page-crm'); if(!pg || $('c88-bar')) return;
+  var head=pg.querySelector('.page-header');
+  var bar=document.createElement('div'); bar.id='c88-bar'; bar.className='c88-bar';
+  bar.innerHTML=
+    '<button class="c88-act" onclick="c88AbrirWpp()"><span class="c88-ico" style="background:#dcfce7">💬</span><span><b>Importar conversas do WhatsApp</b><small>Envie as conversas exportadas (.txt ou .zip) e os leads são classificados sozinhos</small></span></button>'+
+    '<button class="c88-act" onclick="c88AbrirPrime()"><span class="c88-ico" style="background:#dbeafe">🔄</span><span><b>Atualizar clientes do PrimeCoaching</b><small>Ativos, pausados e finalizados, planos e vencimentos</small></span></button>'+
+    '<input type="file" id="c88-wpp-file" accept=".txt,.zip,text/plain,application/zip" multiple style="display:none" onchange="c88LerWpp(this)">'+
+    '<input type="file" id="c88-prime-file" accept=".json,application/json" style="display:none" onchange="c88LerPrime(this)">';
+  if(head && head.nextSibling) pg.insertBefore(bar, head.nextSibling); else pg.insertBefore(bar, pg.firstChild);
+  // aba Carteira
+  var tabs=pg.querySelector('.crm-tabs');
+  if(tabs && !tabs.querySelector('[data-ctab="carteira"]')){
+    var b=document.createElement('button'); b.className='crm-tab'; b.setAttribute('data-ctab','carteira');
+    b.innerHTML='👥 Carteira de clientes <span class="crm-tab-count" id="ctab-count-carteira">0</span>';
+    b.onclick=function(){ setCRMTab('carteira',b); };
+    tabs.insertBefore(b,tabs.firstChild);
+    var sec=document.createElement('div'); sec.id='crm-section-carteira'; sec.style.display='none';
+    tabs.parentNode.insertBefore(sec, tabs.nextSibling);
+  }
+  // filtros de temperatura no funil
+  var fun=$('crm-section-funil');
+  if(fun && !$('c88-chips')){
+    var ch=document.createElement('div'); ch.id='c88-chips'; ch.className='c88-chips';
+    fun.insertBefore(ch, fun.firstChild);
+  }
+}
+function pintarChips(){
+  var ch=$('c88-chips'); if(!ch) return;
+  var ls=L().filter(function(l){ return l.stage!=='fechado'; });
+  var c={todos:ls.length,hot:0,warm:0,cold:0,aguardando:0};
+  ls.forEach(function(l){ if(c[l.temp]!=null) c[l.temp]++; if(l.aguardando) c.aguardando++; });
+  var op=[['todos','Todos'],['hot','🔴 Quentes'],['warm','🟡 Mornos'],['cold','🔵 Frios'],['aguardando','⏳ Esperando sua resposta']];
+  ch.innerHTML=op.map(function(o){ return '<button class="c88-chip'+(tempFiltro===o[0]?' on':'')+'" onclick="c88Temp(\''+o[0]+'\')">'+o[1]+' · '+c[o[0]]+'</button>'; }).join('');
+}
+window.c88Temp=function(t){ tempFiltro=t; try{ renderCRM(); }catch(e){} };
+
+// ── 3. Envolve funções do CRM original ──
+function wrap(name, fn){ var o=window[name]; if(typeof o!=='function') return; window[name]=fn(o); }
+wrap('setCRMTab', function(orig){ return function(tab, el){
+  var sec=$('crm-section-carteira');
+  if(tab==='carteira'){
+    document.querySelectorAll('.crm-tab').forEach(function(b){ b.classList.remove('on'); });
+    if(el) el.classList.add('on');
+    ['funil','followup','recuperacao'].forEach(function(t){ var s=$('crm-section-'+t); if(s) s.style.display='none'; });
+    if(sec) sec.style.display='block';
+    window.crmTab='carteira'; renderCarteira(); return;
+  }
+  if(sec) sec.style.display='none';
+  return orig.apply(this, arguments);
+}; });
+wrap('renderCRMBoard', function(orig){ return function(){
+  if(tempFiltro==='todos') return orig.apply(this, arguments);
+  var all=window.leads;
+  try{ window.leads=all.filter(function(l){ return tempFiltro==='aguardando' ? !!l.aguardando : l.temp===tempFiltro; }); return orig.apply(this, arguments); }
+  finally{ window.leads=all; }
+}; });
+wrap('renderCRM', function(orig){ return function(){
+  montar(); var r=orig.apply(this, arguments);
+  try{ pintarChips(); var c=$('ctab-count-carteira'); if(c) c.textContent=S().filter(function(s){ return sit(s)==='ativo'; }).length; if(window.crmTab==='carteira') renderCarteira(); }catch(e){}
+  return r;
+}; });
+wrap('buildLeadCard', function(orig){ return function(lead){
+  var card=orig.apply(this, arguments);
+  try{
+    var extra='';
+    if(lead.aguardando) extra+='<div class="lead-await">⏳ Esperando sua resposta</div> ';
+    if(lead.exAluno) extra+='<div class="lead-await" style="background:#f3e8ff;color:#7e22ce">↩ Ex-aluno</div>';
+    if(extra){ var n=card.querySelector('.lead-name'); if(n) n.insertAdjacentHTML('afterend', extra); }
+  }catch(e){}
+  return card;
+}; });
+
+// ── 4. Carteira de clientes ──
+var cf={sit:'ativo',venc:'todos',q:'',ord:'dias'};
+function sit(s){ if(s.pc_situacao) return s.pc_situacao==='finalizado'?'inativo':s.pc_situacao; return s.status==='inativo'?'inativo':'ativo'; }
+function planosDe(s){ return Array.isArray(s.planos)?s.planos:[]; }
+function planoAtual(s){
+  var l=planosDe(s).slice().sort(function(a,b){ return String(a.vencimento||a.inicio||'').localeCompare(String(b.vencimento||b.inicio||'')); });
+  if(l.length) return l[l.length-1];
+  if(s.inicio||s.vencimento) return {nome:s.plano||'',valor:(typeof getValor==='function'?getValor(s):s.valorCustom),inicio:s.inicio,vencimento:s.vencimento};
+  return null;
+}
+function meses(p){
+  var n=norm(p&&p.nome); var m={anual:12,semestral:6,quadrimestral:4,trimestral:3,bimestral:2,mensal:1};
+  for(var k in m) if(n.indexOf(k)>-1) return m[k];
+  if(p&&p.inicio&&p.vencimento){ var d=(new Date(p.vencimento+'T00:00')-new Date(p.inicio+'T00:00'))/86400000; return Math.max(1,Math.round(d/30)); }
+  return 1;
+}
+function linhas(){
+  return S().map(function(s){ var p=planoAtual(s); return {s:s,p:p,sit:sit(s),dias:p?diasAte(p.vencimento):null,valor:p&&p.valor!=null?Number(p.valor):0}; });
+}
+function pillDias(d,st){
+  if(d==null) return '<span class="c88-pill p-gry">sem data</span>';
+  if(st!=='ativo') return '<span class="c88-pill p-gry">'+(d<0?'venceu há '+(-d)+'d':d+'d')+'</span>';
+  if(d<0) return '<span class="c88-pill p-red">vencido há '+(-d)+'d</span>';
+  if(d===0) return '<span class="c88-pill p-red">vence hoje</span>';
+  if(d<=7) return '<span class="c88-pill p-red">'+d+' dias</span>';
+  if(d<=30) return '<span class="c88-pill p-amb">'+d+' dias</span>';
+  return '<span class="c88-pill p-grn">'+d+' dias</span>';
+}
+function pillSit(st){ return st==='ativo'?'<span class="c88-pill p-grn">Ativo</span>':st==='pausado'?'<span class="c88-pill p-amb">Pausado</span>':'<span class="c88-pill p-gry">Inativo</span>'; }
+function renderCarteira(){
+  var sec=$('crm-section-carteira'); if(!sec) return;
+  var R=linhas(), at=R.filter(function(r){ return r.sit==='ativo'; });
+  var k={ativos:at.length, pausados:R.filter(function(r){return r.sit==='pausado';}).length, inativos:R.filter(function(r){return r.sit==='inativo';}).length,
+    vencidos:at.filter(function(r){return r.dias!=null&&r.dias<0;}).length, v7:at.filter(function(r){return r.dias!=null&&r.dias>=0&&r.dias<=7;}).length,
+    v30:at.filter(function(r){return r.dias!=null&&r.dias>=0&&r.dias<=30;}).length,
+    contratado:at.reduce(function(a,r){return a+r.valor;},0), mensal:at.reduce(function(a,r){return a+(r.valor/meses(r.p));},0),
+    renov30:at.filter(function(r){return r.dias!=null&&r.dias>=0&&r.dias<=30;}).reduce(function(a,r){return a+r.valor;},0),
+    renov90:at.filter(function(r){return r.dias!=null&&r.dias>=0&&r.dias<=90;}).reduce(function(a,r){return a+r.valor;},0),
+    semApp:at.filter(function(r){return r.s.app_instalado==='nao';}).length};
+  var K=[[k.ativos,'Clientes ativos','#16a34a',"c88F('sit','ativo')"],[k.pausados,'Pausados','#d97706',"c88F('sit','pausado')"],[k.inativos,'Inativos / finalizados','#64748b',"c88F('sit','inativo')"],
+    [k.vencidos,'Ativos com plano vencido','#e11d48',"c88F('venc','vencidos')"],[k.v7,'Vencem em 7 dias','#e11d48',"c88F('venc','7')"],[k.v30,'Vencem em 30 dias','#d97706',"c88F('venc','30')"],
+    [money0(k.contratado),'Valor dos planos ativos','#2563eb',''],[money0(k.mensal),'Receita mensal média','#2563eb',''],[money0(k.renov30),'Renovações em 30 dias','#7e22ce',"c88F('venc','30')"],
+    [money0(k.renov90),'Renovações em 90 dias','#7e22ce',"c88F('venc','90')"],[k.semApp,'Ativos sem o app','#d97706','']];
+  var f=R.filter(function(r){
+    if(cf.sit!=='todos' && r.sit!==cf.sit) return false;
+    if(cf.venc==='vencidos' && !(r.dias!=null&&r.dias<0)) return false;
+    if(/^\d+$/.test(cf.venc) && !(r.dias!=null&&r.dias>=0&&r.dias<=+cf.venc)) return false;
+    if(cf.q){ var q=norm(cf.q); if(norm(r.s.nome).indexOf(q)<0 && digits(r.s.tel).indexOf(digits(cf.q)||'#')<0) return false; }
+    return true;
+  });
+  f.sort(function(a,b){
+    if(cf.ord==='nome') return norm(a.s.nome).localeCompare(norm(b.s.nome));
+    if(cf.ord==='valor') return b.valor-a.valor;
+    var x=a.dias==null?99999:a.dias, y=b.dias==null?99999:b.dias; return x-y;
+  });
+  var sel=function(id,v,ops){ return '<select onchange="c88F(\''+id+'\',this.value)">'+ops.map(function(o){ return '<option value="'+o[0]+'"'+(v===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
+  var h='<div class="c88-kpis">'+K.map(function(x){ return '<div class="c88-kpi"'+(x[3]?' onclick="'+x[3]+'"':' style="cursor:default"')+'><div class="n" style="color:'+x[2]+'">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+   +'<div class="c88-filters">'
+   +sel('sit',cf.sit,[['todos','Todas as situações'],['ativo','Ativos'],['pausado','Pausados'],['inativo','Inativos / finalizados']])
+   +sel('venc',cf.venc,[['todos','Qualquer vencimento'],['vencidos','Já vencidos'],['7','Vencem em 7 dias'],['30','Vencem em 30 dias'],['90','Vencem em 90 dias']])
+   +sel('ord',cf.ord,[['dias','Ordenar: vence primeiro'],['nome','Ordenar: nome'],['valor','Ordenar: maior valor']])
+   +'<input type="text" placeholder="Buscar nome ou telefone" value="'+esc(cf.q)+'" oninput="c88F(\'q\',this.value,true)" style="flex:1;min-width:160px">'
+   +'<span style="font-size:12px;color:var(--txt3);font-weight:600">'+f.length+' cliente(s) · '+money0(f.reduce(function(a,r){return a+r.valor;},0))+'</span></div>'
+   +'<div class="c88-wrap"><table class="c88-table"><thead><tr><th>Cliente</th><th>Plano</th><th>Valor</th><th class="c88-hide-m">Início</th><th>Vencimento</th><th>Falta</th><th>Situação</th><th class="c88-hide-m">App</th><th></th></tr></thead><tbody>'
+   +(f.length? f.map(function(r){ var s=r.s,p=r.p||{};
+      return '<tr><td><b>'+esc(s.nome)+'</b>'+(s.tel?'<div style="font-size:11px;color:var(--txt3)">'+esc(s.tel)+'</div>':'')+'</td>'
+       +'<td>'+esc((p.nome||s.plano||'—').replace(/^Plano /,''))+'</td>'
+       +'<td style="white-space:nowrap">'+(r.valor?money(r.valor):'—')+(p.precoPersonalizado?' <span class="c88-pill p-amb" title="preço personalizado">P</span>':'')+'</td>'
+       +'<td class="c88-hide-m">'+fmtBR(p.inicio)+'</td><td>'+fmtBR(p.vencimento)+'</td><td>'+pillDias(r.dias,r.sit)+'</td><td>'+pillSit(r.sit)+'</td>'
+       +'<td class="c88-hide-m">'+(s.app_instalado==='sim'?'✅':s.app_instalado==='nao'?'❌':'—')+'</td>'
+       +'<td style="white-space:nowrap">'+(s.tel?'<button class="c88-mini" onclick="c88Wa('+s.id+')">💬</button> ':'')+'<button class="c88-mini" onclick="c88Ficha('+s.id+')">Abrir</button></td></tr>';
+     }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--txt3);padding:28px">Nenhum cliente neste filtro.</td></tr>')
+   +'</tbody></table></div>';
+  sec.innerHTML=h;
+}
+var qT=null;
+window.c88F=function(k,v,debounce){ cf[k]=v; if(k==='sit'&&v!=='ativo'&&cf.venc!=='todos'&&false){} if(debounce){ clearTimeout(qT); qT=setTimeout(function(){ var a=document.activeElement, pos=a&&a.selectionStart; renderCarteira(); var i=document.querySelector('#crm-section-carteira .c88-filters input'); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos);}catch(e){} } },250); } else renderCarteira(); };
+window.c88Wa=function(id){ var s=S().filter(function(x){return x.id===id;})[0]; if(!s) return; var t=digits(s.tel); if(t.length<10){ toast('Número inválido','error'); return; } if(t.indexOf('55')!==0) t='55'+t; window.open('https://wa.me/'+t,'_blank'); };
+window.c88Ficha=function(id){ try{ if(typeof je87AbrirPlano==='function') je87AbrirPlano(id); else viewStudent(id); }catch(e){ try{ viewStudent(id); }catch(x){} } };
+
+// ── 5. Modal genérico ──
+function modal(html){ fechar(); var m=document.createElement('div'); m.className='c88-modal'; m.id='c88-modal'; m.innerHTML='<div class="c88-box">'+html+'</div>'; m.onclick=function(e){ if(e.target===m) fechar(); }; document.body.appendChild(m); return m; }
+function fechar(){ var m=$('c88-modal'); if(m) m.remove(); }
+window.c88Fechar=fechar;
+
+// ── 6. PrimeCoaching (arquivo de atualização) ──
+window.c88AbrirPrime=function(){
+  modal('<h3>🔄 Atualizar clientes do PrimeCoaching</h3><p>Escolha o arquivo <b>teamje-prime-….json</b> que o Claude gerou a partir do seu PrimeCoaching. Nada é apagado: os alunos que já existem são atualizados (situação, plano, início, vencimento, app) e quem falta é adicionado. Preço personalizado que você definiu é mantido.</p>'
+   +'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" onclick="document.getElementById(\'c88-prime-file\').click()">Escolher arquivo</button><button class="btn btn-secondary" onclick="c88Fechar()">Cancelar</button></div>');
+};
+function acharAluno(c){
+  var list=S(), i, s, em=norm(c.email), pk=phoneKey(c.whatsapp), nn=norm(c.nome);
+  for(i=0;i<list.length;i++){ s=list[i]; if(String(s.primecoaching_consultoria_id||'')===c.cid || (Array.isArray(s.primecoaching_consultoria_ids)&&s.primecoaching_consultoria_ids.map(String).indexOf(c.cid)>-1)) return s; }
+  if(em) for(i=0;i<list.length;i++) if(norm(list[i].email)===em) return list[i];
+  if(pk) for(i=0;i<list.length;i++) if(phoneKey(list[i].tel)===pk) return list[i];
+  if(nn) for(i=0;i<list.length;i++) if(norm(list[i].nome)===nn) return list[i];
+  // nome parecido: mesmo primeiro nome e um nome contém o outro (ex.: "Juliana Ferreira" ⊂ "Juliana Ferreira Barbosa"); só se for único
+  var STOP={de:1,da:1,'do':1,dos:1,das:1,e:1}, tk=function(x){ return norm(x).split(/[^a-z0-9]+/).filter(function(t){ return t && !STOP[t]; }); };
+  var a=tk(c.nome), achados=list.filter(function(s){ var b=tk(s.nome); if(!a.length||!b.length||a[0]!==b[0]) return false;
+    var inA=function(t){ return a.indexOf(t)>-1; }, inB=function(t){ return b.indexOf(t)>-1; };
+    return (b.length>=2 && b.every(inA)) || (a.length>=2 && a.every(inB)); });
+  return achados.length===1 ? achados[0] : null;
+}
+function aplicarPrime(cl, simular, marcarFora){
+  var rep={novos:0,atualizados:0,planosNovos:0,planosAtualizados:0,ativados:0,inativados:0,pausados:0,fora:[],nomesNovos:[]};
+  var tocados=[];
+  var ordem={finalizado:0,pausado:1,ativo:2};
+  var lista=cl.slice().sort(function(a,b){ return (ordem[a.situacao]||0)-(ordem[b.situacao]||0) || String(a.inicio).localeCompare(String(b.inicio)); });
+  var backup = simular ? JSON.stringify({students:window.students,nextId:window.nextId}) : null;
+  lista.forEach(function(c){
+    if(!c||!c.nome) return;
+    var s=acharAluno(c);
+    if(!s){
+      s={id:window.nextId++, nome:c.nome, idade:null, tel:c.whatsapp||'', email:c.email||'', peso:null, altura:null, objetivo:'Não informado', plano:c.plano||'',
+         status:c.situacao==='ativo'?'ativo':'inativo', inicio:'', vencimento:'', obs:'', photos:[], avaliacoes:[], obsHistory:[], pesoHistory:[], workoutHistory:[],
+         posturalTestes:{}, posturalFotos:{}, planos:[], pc_origem:'prime-sync'};
+      window.students.push(s); rep.novos++; rep.nomesNovos.push(c.nome);
+    } else rep.atualizados++;
+    if(tocados.indexOf(s)<0) tocados.push(s);
+    if(!s.email && c.email) s.email=c.email;
+    if(!s.tel && c.whatsapp) s.tel=c.whatsapp;
+    s.app_instalado=c.app?'sim':'nao';
+    if(!s.primecoaching_consultoria_id) s.primecoaching_consultoria_id=c.cid;
+    if(!Array.isArray(s.primecoaching_consultoria_ids)) s.primecoaching_consultoria_ids=[];
+    if(s.primecoaching_consultoria_ids.map(String).indexOf(c.cid)<0) s.primecoaching_consultoria_ids.push(c.cid);
+    // plano desta consultoria
+    if(!Array.isArray(s.planos)) s.planos=[];
+    var p=s.planos.filter(function(x){ return String(x.consultoriaId||'')===c.cid; })[0];
+    if(!p && c.inicio){ p=s.planos.filter(function(x){ return !x.consultoriaId && x.inicio && Math.abs((new Date(x.inicio)-new Date(c.inicio))/86400000)<=5; })[0]; if(p) p.consultoriaId=c.cid; }
+    if(p){
+      var mudou = p.inicio!==c.inicio || p.vencimento!==c.vencimento || (!p.precoPersonalizado && c.valor!=null && Number(p.valor)!==Number(c.valor));
+      if(c.inicio) p.inicio=c.inicio; if(c.vencimento) p.vencimento=c.vencimento; if(c.plano) p.nome=c.plano;
+      if(!p.precoPersonalizado && c.valor!=null) p.valor=Number(c.valor);
+      if(mudou) rep.planosAtualizados++;
+    } else if(c.inicio || c.vencimento){
+      s.planos.push({id:uid(), nome:c.plano||'', valor:c.valor!=null?Number(c.valor):null, inicio:c.inicio||'', vencimento:c.vencimento||'', forma:'', parcelas:null, obs:'PrimeCoaching', consultoriaId:c.cid, criadoEm:hoje()});
+      rep.planosNovos++;
+    }
+    // situação (a consultoria ativa mais recente vence, por isso as ativas vêm por último)
+    var antes=s.pc_situacao||'';
+    if(c.situacao==='ativo'){ if(s.status!=='ativo' && s.status!=='risco'){ s.status='ativo'; rep.ativados++; } s.pc_situacao='ativo'; }
+    else if(c.situacao==='pausado'){ if(antes!=='ativo'){ s.pc_situacao='pausado'; rep.pausados++; } }
+    else { if(antes!=='ativo' && antes!=='pausado'){ if(s.status==='ativo'){ s.status='inativo'; rep.inativados++; } s.pc_situacao='finalizado'; } }
+    // espelha o plano atual nos campos antigos
+    var at=planoAtual(s); if(at){ if(at.inicio) s.inicio=at.inicio; if(at.vencimento) s.vencimento=at.vencimento; if(at.valor!=null&&at.valor!=='') s.valorCustom=Number(at.valor); if(at.nome) s.plano=at.nome; }
+  });
+  // quem está ativo aqui mas não aparece no PrimeCoaching (cancelado, excluído...)
+  window.students.forEach(function(s){ if(tocados.indexOf(s)<0 && s.status==='ativo' && !s.pc_situacao){ rep.fora.push(s.nome); if(marcarFora){ s.status='inativo'; s.pc_situacao='fora'; } } });
+  if(simular){ var b=JSON.parse(backup); window.students.length=0; b.students.forEach(function(x){ window.students.push(x); }); window.nextId=b.nextId; }
+  return rep;
+}
+var primeDados=null;
+window.c88LerPrime=function(input){
+  var f=input.files&&input.files[0]; if(!f) return; var r=new FileReader();
+  r.onload=function(){
+    input.value='';
+    try{ var d=JSON.parse(r.result); if(!d||d.tipo!=='teamje-prime-snapshot'||!Array.isArray(d.clientes)) throw 0; primeDados=d; }
+    catch(e){ toast('Arquivo inválido: use o teamje-prime-….json','error'); return; }
+    var rep=aplicarPrime(primeDados.clientes,true), c=primeDados.clientes, n=function(t){ return c.filter(function(x){return x.situacao===t;}).length; };
+    modal('<h3>🔄 Prévia da atualização</h3><p>Arquivo de '+fmtBR(primeDados.geradoEm)+': <b>'+n('ativo')+'</b> ativos, <b>'+n('pausado')+'</b> pausados e <b>'+n('finalizado')+'</b> finalizados no PrimeCoaching.</p>'
+     +'<div class="c88-kpis">'+[[rep.novos,'Alunos novos'],[rep.atualizados,'Alunos atualizados'],[rep.planosNovos,'Planos adicionados'],[rep.planosAtualizados,'Planos corrigidos'],[rep.ativados,'Voltam a ativo'],[rep.inativados,'Passam a inativo']].map(function(x){ return '<div class="c88-kpi" style="cursor:default"><div class="n">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+     +(rep.nomesNovos.length?'<details style="margin:0 0 10px"><summary style="cursor:pointer;font-size:13px;font-weight:600">Ver os '+rep.nomesNovos.length+' aluno(s) novo(s)</summary><div style="font-size:12px;color:var(--txt2);margin-top:6px">'+rep.nomesNovos.map(esc).join(' · ')+'</div></details>':'')
+     +(rep.fora.length?'<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px"><input type="checkbox" id="c88-fora" checked style="margin-top:3px"> <span><b>'+rep.fora.length+' aluno(s) ativos aqui não estão ativos no PrimeCoaching.</b> Marcar como inativos? <span style="color:var(--txt3)">('+rep.fora.slice(0,12).map(esc).join(', ')+(rep.fora.length>12?'…':'')+')</span></span></label>':'')
+     +'<p>Nada é apagado. Recomendo exportar um backup antes (Configurações → Exportar).</p>'
+     +'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" onclick="c88AplicarPrime()">Aplicar atualização</button><button class="btn btn-secondary" onclick="c88Fechar()">Cancelar</button></div>');
+  };
+  r.readAsText(f);
+};
+window.c88AplicarPrime=function(){
+  if(!primeDados) return; var cb=$('c88-fora'); var rep=aplicarPrime(primeDados.clientes,false,!!(cb&&cb.checked)); primeDados=null;
+  try{ JE_save(); }catch(e){}
+  try{ if(window.__je87&&window.__je87.syncAutoTasks) window.__je87.syncAutoTasks(); }catch(e){}
+  try{ if(typeof updateKpis==='function') updateKpis(); }catch(e){}
+  fechar(); toast('Clientes atualizados: '+rep.atualizados+' atualizados, '+rep.novos+' novos ✅');
+  try{ setCRMTab('carteira', document.querySelector('[data-ctab="carteira"]')); }catch(e){}
+};
+
+// ── 7. WhatsApp (conversas exportadas) ──
+window.c88AbrirWpp=function(){
+  modal('<h3>💬 Importar conversas do WhatsApp</h3>'
+   +'<p>No celular, abra cada conversa → <b>⋮ (ou nome do contato)</b> → <b>Mais</b> → <b>Exportar conversa</b> → <b>Sem mídia</b>. Junte os arquivos (.txt no Android, .zip no iPhone) e escolha todos de uma vez aqui. Grupos são ignorados e quem já é aluno ativo não vira lead.</p>'
+   +'<div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn-primary" onclick="document.getElementById(\'c88-wpp-file\').click()">Escolher arquivos</button><button class="btn btn-secondary" onclick="c88Fechar()">Cancelar</button></div>');
+};
+var RX=[/^\[(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\]\s([^:]{1,60}?):\s?([\s\S]*)$/, /^(\d{1,2})\/(\d{1,2})\/(\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::\d{2})?\s-\s([^:]{1,60}?):\s?([\s\S]*)$/];
+function parseChat(txt){
+  txt=String(txt).replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g,'').replace(/\r/g,'');
+  var msgs=[], cur=null;
+  txt.split('\n').forEach(function(line){
+    var m=null; for(var i=0;i<RX.length && !m;i++) m=line.match(RX[i]);
+    if(m){ var y=m[3].length===2?'20'+m[3]:m[3]; cur={d:y+'-'+pad(+m[2])+'-'+pad(+m[1]), quem:m[6].trim(), t:m[7]}; msgs.push(cur); }
+    else if(cur && line) cur.t+='\n'+line;
+  });
+  return msgs;
+}
+function nomeDoArquivo(fn){
+  var b=String(fn||'').replace(/^.*[\\\/]/,'').replace(/\.(txt|zip)$/i,'').replace(/\s*\(\d+\)$/,'');
+  var m=b.match(/(?:Conversa do WhatsApp com|WhatsApp Chat with|WhatsApp Chat -|Conversa com)\s*(.+)$/i);
+  return m? m[1].trim() : '';
+}
+function carregarJSZip(){ return new Promise(function(ok,err){ if(window.JSZip) return ok(); var s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload=ok; s.onerror=function(){ err(new Error('Sem internet para abrir o .zip')); }; document.head.appendChild(s); }); }
+function lerArquivo(f){
+  if(/\.zip$/i.test(f.name)){
+    return carregarJSZip().then(function(){ return window.JSZip.loadAsync(f); }).then(function(z){
+      var n=Object.keys(z.files).filter(function(k){ return /\.txt$/i.test(k); })[0]; if(!n) return null;
+      return z.files[n].async('string').then(function(t){ return {nome:f.name,txt:t}; });
+    });
+  }
+  return new Promise(function(ok){ var r=new FileReader(); r.onload=function(){ ok({nome:f.name,txt:r.result}); }; r.onerror=function(){ ok(null); }; r.readAsText(f,'utf-8'); });
+}
+var PERDIDO=[/n[aã]o tenho (mais )?interesse/i,/sem condi[cç][oõ]es/i,/n[aã]o quero mais/i,/desist/i,/n[aã]o vou (poder|fazer|continuar)/i,/agora n[aã]o d[aá]/i,/n[aã]o d[aá] (pra|para) mim/i];
+function estagio(msgsLead){
+  var P=window.WPP_PATTERNS||{}, recent=msgsLead.slice(-30), ultimas=msgsLead.slice(-5).map(function(m){return m.t;}).join(' \n ');
+  if(PERDIDO.some(function(r){ return r.test(ultimas); })) return 'perdido';
+  var rank={negociacao:4,interesse:3,followup:2,em_aberto:1}, best='em_aberto';
+  recent.forEach(function(m){ ['negociacao','interesse','followup','em_aberto'].forEach(function(st){ (P[st]||[]).forEach(function(r){ if(r.test(m.t) && rank[st]>rank[best]) best=st; }); }); });
+  return best;
+}
+function analisar(arqs, dono){
+  var out=[], grupos=0, vazios=0;
+  arqs.forEach(function(a){
+    if(!a) return; var msgs=parseChat(a.txt); if(!msgs.length){ vazios++; return; }
+    var quem={}; msgs.forEach(function(m){ quem[m.quem]=(quem[m.quem]||0)+1; });
+    var outros=Object.keys(quem).filter(function(q){ return norm(q)!==norm(dono); });
+    if(outros.length>1){ grupos++; return; }
+    var contato=outros[0]||nomeDoArquivo(a.nome); if(!contato){ vazios++; return; }
+    var nome=(nomeDoArquivo(a.nome)||contato).replace(/[<>]/g,'').trim();
+    var dosLead=msgs.filter(function(m){ return m.quem===contato; }).filter(function(m){ return !/^(<m[ií]dia oculta>|‎?(imagem|áudio|audio|v[ií]deo|figurinha|sticker|documento) (ocultad[oa]|omitid[oa])|null)$/i.test(m.t.trim()); });
+    if(!dosLead.length){ vazios++; return; }
+    var ult=msgs[msgs.length-1], dias=-diasAte(ult.d), st=estagio(dosLead);
+    var temp = st==='perdido' ? 'cold' : ((st==='negociacao'||st==='interesse') && dias<=15) ? 'hot' : ((st==='negociacao'||st==='interesse') && dias<=60) || dias<=15 ? 'warm' : 'cold';
+    var tel = digits(contato).length>=10 ? contato : '';
+    var aluno=null; S().some(function(s){ if((tel && phoneKey(s.tel)===phoneKey(tel)) || norm(s.nome)===norm(nome)){ aluno=s; return true; } return false; });
+    out.push({nome:nome, tel:tel, stage:st, temp:temp, dias:dias, ultData:ult.d, aguardando: ult.quem===contato, ultMsg:(dosLead[dosLead.length-1].t||'').replace(/\s+/g,' ').slice(0,90),
+      hist:msgs.slice(-6).map(function(m){ return {date:m.d, text:(m.quem===contato?'💬 ':'↪ Você: ')+m.t.replace(/\s+/g,' ').slice(0,120), stage:st}; }),
+      primeira:msgs[0].d, total:msgs.length, aluno:aluno, alunoAtivo: !!(aluno && sit(aluno)==='ativo')});
+  });
+  return {itens:out, grupos:grupos, vazios:vazios};
+}
+var wppArqs=null, wppRes=null;
+function donoProvavel(arqs){
+  var cnt={}; arqs.forEach(function(a){ if(!a) return; var vistos={}; parseChat(a.txt).forEach(function(m){ if(!vistos[m.quem]){ vistos[m.quem]=1; cnt[m.quem]=(cnt[m.quem]||0)+1; } }); });
+  var salvo=''; try{ salvo=localStorage.getItem('crm88_owner')||''; }catch(e){}
+  if(salvo && cnt[salvo]) return salvo;
+  var nomes=Object.keys(cnt); var j=nomes.filter(function(n){ return /j[oô]natas|treinador|teamje/i.test(n); })[0]; if(j) return j;
+  nomes.sort(function(a,b){ return cnt[b]-cnt[a]; }); return arqs.length>1 ? (nomes[0]||'') : (salvo||'');
+}
+window.c88LerWpp=function(input){
+  var fs=[].slice.call(input.files||[]); input.value=''; if(!fs.length) return;
+  modal('<h3>💬 Lendo '+fs.length+' conversa(s)…</h3><p>Isso fica só no seu aparelho até você confirmar.</p>');
+  Promise.all(fs.map(function(f){ return lerArquivo(f).catch(function(){ return null; }); })).then(function(arqs){
+    wppArqs=arqs.filter(Boolean); prevWpp(donoProvavel(wppArqs));
+  }).catch(function(e){ fechar(); toast((e&&e.message)||'Não consegui ler os arquivos','error'); });
+};
+function prevWpp(dono){
+  var nomes={}; wppArqs.forEach(function(a){ parseChat(a.txt).forEach(function(m){ nomes[m.quem]=1; }); });
+  var r=analisar(wppArqs, dono); wppRes={dono:dono,r:r};
+  var it=r.itens.filter(function(x){ return !x.alunoAtivo; });
+  var c={hot:0,warm:0,cold:0}; it.forEach(function(x){ c[x.temp]++; });
+  var stLbl={em_aberto:'Em aberto',interesse:'Interessado',negociacao:'Negociação',followup:'Follow-up',perdido:'Perdido'};
+  it.sort(function(a,b){ var o={hot:0,warm:1,cold:2}; return o[a.temp]-o[b.temp] || a.dias-b.dias; });
+  modal('<h3>💬 Prévia: '+it.length+' lead(s)</h3>'
+   +'<p>Seu nome nas conversas: <select onchange="c88Dono(this.value)">'+Object.keys(nomes).sort().map(function(n){ return '<option'+(n===dono?' selected':'')+'>'+esc(n)+'</option>'; }).join('')+(dono&&!nomes[dono]?'<option selected>'+esc(dono)+'</option>':'')+'</select> '
+   +(dono?'':'<b style="color:#e11d48">← escolha o seu nome</b>')+'</p>'
+   +'<div class="c88-kpis">'+[[c.hot,'🔴 Quentes'],[c.warm,'🟡 Mornos'],[c.cold,'🔵 Frios'],[it.filter(function(x){return x.aguardando;}).length,'⏳ Esperando sua resposta'],[r.itens.length-it.length,'Já são alunos (ignorados)'],[r.grupos,'Grupos (ignorados)']].map(function(x){ return '<div class="c88-kpi" style="cursor:default"><div class="n">'+x[0]+'</div><div class="l">'+x[1]+'</div></div>'; }).join('')+'</div>'
+   +'<div class="c88-wrap" style="max-height:38vh;overflow:auto"><table class="c88-table"><thead><tr><th>Contato</th><th>Temperatura</th><th>Etapa</th><th>Última conversa</th><th class="c88-hide-m">Última mensagem dele(a)</th></tr></thead><tbody>'
+   +it.map(function(x){ return '<tr><td><b>'+esc(x.nome)+'</b>'+(x.aluno?' <span class="c88-pill p-pur">ex-aluno</span>':'')+(x.aguardando?' <span class="c88-pill p-amb">⏳</span>':'')+'</td><td>'+(x.temp==='hot'?'<span class="c88-pill p-red">Quente</span>':x.temp==='warm'?'<span class="c88-pill p-amb">Morno</span>':'<span class="c88-pill p-blu">Frio</span>')+'</td><td>'+stLbl[x.stage]+'</td><td>'+fmtBR(x.ultData)+' <span style="color:var(--txt3);font-size:11px">('+x.dias+'d)</span></td><td class="c88-hide-m" style="color:var(--txt2)">'+esc(x.ultMsg)+'</td></tr>'; }).join('')
+   +'</tbody></table></div>'
+   +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn btn-primary" '+(dono&&it.length?'':'disabled')+' onclick="c88AplicarWpp()">Adicionar ao CRM</button><button class="btn btn-secondary" onclick="c88Fechar()">Cancelar</button></div>');
+}
+window.c88Dono=function(v){ try{ localStorage.setItem('crm88_owner',v); }catch(e){} prevWpp(v); };
+window.c88AplicarWpp=function(){
+  if(!wppRes) return; var it=wppRes.r.itens.filter(function(x){ return !x.alunoAtivo; }), novos=0, atual=0;
+  var ordem=['em_aberto','novos','interesse','negociacao','followup','perdido','fechado'];
+  it.forEach(function(x){
+    var l=L().filter(function(l){ return (x.tel && l.tel && phoneKey(l.tel)===phoneKey(x.tel)) || norm(l.nome)===norm(x.nome); })[0];
+    if(l){
+      if(l.stage!=='fechado'){
+        if(!l.lastContact || x.ultData>=l.lastContact){
+          var a=ordem.indexOf(l.stage), b=ordem.indexOf(x.stage);
+          if(x.stage==='perdido' || b>a) l.stage=x.stage;
+          l.temp=x.temp; l.lastContact=x.ultData; l.wppLastMsg=x.ultMsg; l.aguardando=x.aguardando;
+        }
+        l.wppSource=true; if(x.aluno) l.exAluno=true; if(!l.tel && x.tel) l.tel=x.tel;
+        l.history=(l.history||[]).concat(x.hist.filter(function(h){ return !(l.history||[]).some(function(o){ return o.date===h.date && o.text===h.text; }); })).slice(-25);
+        atual++;
+      }
+    } else {
+      window.leads.push({id:window.nextLeadId++, nome:x.nome, tel:x.tel, objetivo:'', plano:'', stage:x.stage, temp:x.temp, obs:'Importado do WhatsApp ('+x.total+' mensagens, desde '+fmtBR(x.primeira)+')',
+        createdAt:x.primeira, lastContact:x.ultData, wppLastMsg:x.ultMsg, wppSource:true, aguardando:x.aguardando, exAluno:!!x.aluno, history:x.hist});
+      novos++;
+    }
+  });
+  try{ JE_save(); }catch(e){}
+  wppRes=null; wppArqs=null; fechar();
+  toast('WhatsApp: '+novos+' lead(s) novo(s), '+atual+' atualizado(s) ✅');
+  try{ setCRMTab('funil', document.querySelector('[data-ctab="funil"]')); }catch(e){}
+};
+
+// testes
+window.__c88={parseChat:parseChat,analisar:analisar,aplicarPrime:aplicarPrime,nomeDoArquivo:nomeDoArquivo,estagio:estagio,linhas:linhas};
+if(document.readyState!=='loading') montar(); else document.addEventListener('DOMContentLoaded', montar);
+})();
+
+</script>
 </body>
 </html>

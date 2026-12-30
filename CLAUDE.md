@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v87-8`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v88-1`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -55,6 +55,13 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - Variáveis na Vercel: `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` (opcionais: `WHATSAPP_ALERTA_TEMPLATE`, `APOIO_MODELO`).
    - Sinais de crise são tratados antes da IA, com texto fixo (CVV 188, SAMU 192) e alerta ao Jonatas. Não remover.
    - Testes: `node --test tests/apoio.test.mjs`.
+
+7. **CRM v88** (`crm88`, no fim do index.html):
+   - CRM em tema claro com fonte Inter, só dentro da página CRM (variáveis CSS redefinidas em `#page-crm`). Botões de demonstração "Simular WPP" escondidos.
+   - Aba **Carteira de clientes**: ativos/pausados/inativos, dias para vencer, valor dos planos, receita mensal média, renovações 30/90 dias, filtros e WhatsApp.
+   - **Atualizar do PrimeCoaching**: importa um arquivo `teamje-prime-AAAA-MM-DD.json` (`tipo: teamje-prime-snapshot`) gerado pelo Claude com o conector PrimeCoaching. Casa por consultoria → e-mail → WhatsApp → nome (e nome parecido único), atualiza situação/plano/vencimento (mantém preço personalizado), adiciona quem falta, nunca apaga; opção de marcar como inativo quem não está ativo no Prime. Campo `s.pc_situacao` = ativo|pausado|finalizado|fora.
+   - **Importar conversas do WhatsApp**: lê conversas exportadas (.txt Android / .zip iPhone, JSZip do cdnjs) no navegador, ignora grupos e alunos ativos, classifica etapa (padrões `WPP_PATTERNS` + "perdido") e temperatura (quente/morno/frio), marca "esperando sua resposta" e ex-aluno, com prévia antes de gravar. Filtros de temperatura no Funil.
+   - Dados pessoais dos clientes **nunca** vão para o repositório (o site é público): o arquivo do Prime é entregue ao Jonatas e importado por ele.
 
 ## Regras de trabalho combinadas com o Jonatas
 - **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.
