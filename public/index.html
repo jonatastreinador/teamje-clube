@@ -17330,7 +17330,7 @@ if(document.readyState!=='loading') montarMenuMobile();
 'use strict';
 var TABLE = 'teamje_records';
 var META_KEY = 'je_sync_meta';
-var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg','crm88_contatos','crm88_extrato'];
+var KV_LS = ['je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg','crm88_contatos','crm88_extrato','tk91_cfg','al91_resolvidos'];
 var KV_GLOBALS = ['PLAN_PRICES','WPP_TEMPLATES','SHEET_YEAR'];
 // Mapas sincronizados item a item (um registro por chave): planilha diária e históricos de dieta/postural por aluno
 var MAPS = [{n:'sheetData',glob:'sheetData'},
@@ -19034,6 +19034,313 @@ setInterval(function(){ copiaAutomatica(false); }, 6*3600*1000);
 window.__bk90={montarCopia:montarCopia,copiaAutomatica:copiaAutomatica,listar:listar};
 })();
 
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v91 — Tarefas e Alertas: seleção em massa, ações, filtros,
+//        treinos do PrimeCoaching e "treino repetido"
+// (só acrescenta; usa wrappers sobre as funções existentes)
+// ═══════════════════════════════════════════════════════════════
+(function(){
+var HAS_DOM = typeof document!=='undefined';
+function pad(n){ return (n<10?'0':'')+n; }
+function hoje(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function dAte(d){ if(!d) return null; var n=new Date(); n.setHours(0,0,0,0); return Math.round((new Date(d+'T00:00')-n)/86400000); }
+function dDesde(d){ var v=dAte(d); return v===null?null:-v; }
+function br(d){ if(!d) return '—'; var p=String(d).split('-'); return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:d; }
+function esc(v){ return String(v==null?'':v).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function pn(n){ return String(n||'').trim().split(/\s+/)[0]||''; }
+function norm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function lsGet(k,def){ try{ var v=JSON.parse(localStorage.getItem(k)); return v==null?def:v; }catch(e){ return def; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function toast(m,t){ try{ showToast(m,t||'success'); }catch(e){} }
+function salvar(){ try{ JE_save(); }catch(e){} }
+function alunoPorId(id){ return (window.students||[]).filter(function(s){ return s.id===id; })[0]; }
+function ativo(s){ return s && (s.status==='ativo'||s.status==='risco'); }
+
+function cfg(){ var c=lsGet('tk91_cfg',{}); if(!(c.diasRepetido>0)) c.diasRepetido=30; return c; }
+
+// ── 1) Treinos do PrimeCoaching ─────────────────────────────────
+// arquivo {tipo:'teamje-prime-treinos', geradoEm, c:{consultancy_id:{fim,atu,ult,sem}}}
+function cidsDo(s){ var a=[]; if(s.primecoaching_consultoria_id) a.push(String(s.primecoaching_consultoria_id)); (s.primecoaching_consultoria_ids||[]).forEach(function(x){ a.push(String(x)); }); (s.planos||[]).forEach(function(p){ if(p.consultoriaId) a.push(String(p.consultoriaId)); }); return a; }
+function aplicarTreinos(obj){
+  if(!obj || obj.tipo!=='teamje-prime-treinos' || !obj.c) throw new Error('Arquivo não é de treinos do PrimeCoaching');
+  var rep={atualizados:0,semTreino:0,vencidos:0,repetidos:0,naoAchados:0}, achados={};
+  (window.students||[]).forEach(function(s){
+    var ids=cidsDo(s), c=null, cid=null;
+    for(var i=0;i<ids.length;i++){ if(obj.c[ids[i]]){ c=obj.c[ids[i]]; cid=ids[i]; break; } }
+    if(!c){ return; }
+    achados[cid]=1;
+    s.pc_treino={fim:c.fim||'',atu:c.atu||'',ult:c.ult||'',sem:!!c.sem,em:obj.geradoEm||hoje()};
+    s.treino_fim = c.fim||'';
+    if(c.ult==='nunca') s.ultimo_treino_app=''; else if(c.ult) s.ultimo_treino_app=c.ult;
+    s.status_treino = c.sem ? (c.fim?'vencido':'sem treino') : 'ativo';
+    if(c.sem && c.fim) rep.vencidos++; else if(c.sem) rep.semTreino++;
+    if(!c.sem && c.atu && dDesde(c.atu)>=cfg().diasRepetido) rep.repetidos++;
+    s._u=Date.now(); rep.atualizados++;
+  });
+  rep.naoAchados = Object.keys(obj.c).filter(function(k){ return !achados[k]; }).length;
+  salvar(); sincronizar();
+  try{ if(window.__jeSync && window.__jeSync.syncNow) window.__jeSync.syncNow(); }catch(e){}
+  return rep;
+}
+window.tk91AplicarTreinos = aplicarTreinos;
+window.tk91LerTreinos = function(inp){
+  var f=inp.files&&inp.files[0]; if(!f) return;
+  var r=new FileReader();
+  r.onload=function(){ try{ var rep=aplicarTreinos(JSON.parse(r.result)); toast('Treinos atualizados: '+rep.atualizados+' alunos · '+rep.semTreino+' sem treino · '+rep.vencidos+' vencidos · '+rep.repetidos+' com treino repetido'); renderTudo(); }catch(e){ toast(e.message,'error'); } inp.value=''; };
+  r.readAsText(f);
+};
+
+// ── 2) Tarefa automática nova: treino repetido ──────────────────
+function sincronizar(){
+  if(!Array.isArray(window.tasks)) return false;
+  var dias=cfg().diasRepetido, want={}, changed=false;
+  var ocupado={}; tasks.forEach(function(t){ if(!t.done && (t.autoType==='treino-vencer'||t.autoType==='montar-treino')) ocupado[t.studentId]=1; });
+  (window.students||[]).forEach(function(s){
+    if(!ativo(s) || ocupado[s.id]) return;
+    var pt=s.pc_treino; if(!pt || pt.sem || !pt.atu) return;
+    var d=dDesde(pt.atu); if(d===null || d<dias) return;
+    var ult = s.ultimo_treino_app ? 'último treino no app '+br(s.ultimo_treino_app) : 'nunca registrou treino no app';
+    want[s.id]={studentId:s.id,ref:pt.atu,titulo:'Trocar treino (mesmo treino há '+d+'d) — '+s.nome,
+      obs:'Treino sem mudar desde '+br(pt.atu)+' · '+ult,urgencia:600+Math.min(d,300),data:hoje()};
+  });
+  var keep=[], vistos={};
+  tasks.forEach(function(t){
+    if(t.auto91!=='treino-repetido'){ keep.push(t); return; }
+    var w=want[t.studentId];
+    if(!w || vistos[t.studentId] || t.ref!==w.ref){ changed=true; return; }
+    vistos[t.studentId]=1;
+    if(t.titulo!==w.titulo||t.obs!==w.obs){ t.titulo=w.titulo; t.obs=w.obs; t.urgencia=w.urgencia; }
+    if(!t.done) t.data=w.data;
+    keep.push(t);
+  });
+  Object.keys(want).forEach(function(k){
+    if(vistos[k]) return; var w=want[k]; changed=true;
+    keep.push({id:1000000000+(+w.studentId)*10+5,titulo:w.titulo,cat:'treino',data:w.data,studentId:w.studentId,obs:w.obs,msg:'',
+      done:false,createdAt:hoje(),auto91:'treino-repetido',ref:w.ref,urgencia:w.urgencia});
+  });
+  if(changed){ tasks.length=0; keep.forEach(function(t){ tasks.push(t); }); salvar(); }
+  return changed;
+}
+window.tk91Sincronizar = sincronizar;
+
+// ── 3) Tarefas: seleção, ações em massa, filtros ────────────────
+var sel = {}, tipoF = 'todos', busca = '', fila = [];
+function ehAuto(t){ return !!(t.autoType||t.auto91); }
+function tipoDe(t){
+  if(t.autoType==='renovacao') return 'renovacao';
+  if(t.autoType==='sem-app' || (t.msg && !t.done && t.cat==='mensagem')) return 'envio';
+  if(t.cat==='treino' || t.autoType==='treino-vencer' || t.autoType==='montar-treino' || t.auto91) return 'treino';
+  return ehAuto(t)?'outro':'manual';
+}
+var TIPOS=[['todos','Todos'],['treino','🏋️ Treinos'],['envio','💬 Envios (app)'],['renovacao','🔄 Renovações'],['manual','✍️ Manuais']];
+
+function visiveis(){ var l=[]; document.querySelectorAll('#task-list-container .task-item').forEach(function(el){ l.push(parseInt(el.dataset.id)); }); return l; }
+function achar(id){ return (window.tasks||[]).filter(function(t){ return t.id===id; })[0]; }
+function selecionados(){ return Object.keys(sel).map(Number).filter(function(id){ return !!achar(id); }); }
+
+window.tk91Sel = function(id, on){ if(on) sel[id]=1; else delete sel[id]; barra(); };
+window.tk91SelTodos = function(on){ visiveis().forEach(function(id){ if(on) sel[id]=1; else delete sel[id]; }); document.querySelectorAll('#task-list-container .tk91-ck').forEach(function(c){ c.checked=!!on; }); barra(); };
+window.tk91Tipo = function(t){ tipoF=t; window.renderTaskPage(); };
+window.tk91Busca = function(v){ busca=v; window.renderTaskPage(); var i=document.getElementById('tk91-busca'); if(i){ i.focus(); i.setSelectionRange(v.length,v.length); } };
+
+function depois(msg){ sel={}; salvar(); try{ renderDashTasks(); }catch(e){} window.renderTaskPage(); try{ updateTaskBadge(); }catch(e){} if(msg) toast(msg); }
+window.tk91Acao = function(acao){
+  var ids=selecionados(); if(!ids.length){ toast('Selecione pelo menos uma tarefa','error'); return; }
+  if(acao==='concluir'){ ids.forEach(function(id){ var t=achar(id); t.done=true; t._u=Date.now(); }); depois('✅ '+ids.length+' tarefa(s) concluída(s)'); }
+  else if(acao==='reabrir'){ ids.forEach(function(id){ var t=achar(id); t.done=false; delete t.apagada; t._u=Date.now(); }); depois(ids.length+' tarefa(s) reaberta(s)'); }
+  else if(acao==='apagar'){
+    if(!confirm('Apagar '+ids.length+' tarefa(s)?\n\nAs automáticas voltam sozinhas só quando a situação mudar (treino novo vencendo, plano novo vencendo etc.).')) return;
+    var tira={};
+    ids.forEach(function(id){ var t=achar(id); if(ehAuto(t)){ t.done=true; t.apagada=true; t._u=Date.now(); } else tira[id]=1; });
+    if(Object.keys(tira).length){ var rest=tasks.filter(function(t){ return !tira[t.id]; }); tasks.length=0; rest.forEach(function(t){ tasks.push(t); }); }
+    depois('🗑️ '+ids.length+' tarefa(s) apagada(s)');
+  }
+  else if(acao==='enviar'){
+    fila = ids.filter(function(id){ var t=achar(id); return t && t.msg && !t.done; });
+    if(!fila.length){ toast('Nenhuma das selecionadas tem mensagem pronta para WhatsApp','error'); return; }
+    proximoEnvio(false);
+  }
+};
+function proximoEnvio(concluirAtual){
+  if(concluirAtual && fila.length){ var t=achar(fila.shift()); if(t){ t.done=true; t._u=Date.now(); salvar(); } }
+  var box=document.getElementById('tk91-fila');
+  if(!fila.length){ if(box) box.remove(); depois('📤 Envios terminados'); return; }
+  var t=achar(fila[0]), s=t&&alunoPorId(t.studentId);
+  if(!box){ box=document.createElement('div'); box.id='tk91-fila'; box.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9999;background:var(--bg2,#1b2230);border:1px solid var(--border2,#334);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.4);display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:94vw;font-size:13px'; document.body.appendChild(box); }
+  box.innerHTML='<b>📤 Envios: '+fila.length+' restante(s)</b><span style="color:var(--txt2)">'+esc(s?s.nome:'')+'</span>'
+    +'<button class="btn btn-sm btn-primary" onclick="tk91AbrirEnvio()">💬 Abrir WhatsApp</button>'
+    +'<button class="btn btn-sm" onclick="tk91ProxEnvio(true)">✅ Enviei, próximo</button>'
+    +'<button class="btn btn-sm" onclick="tk91ProxEnvio(false,1)">⏭️ Pular</button>'
+    +'<button class="btn btn-sm" onclick="tk91FimEnvio()">✖</button>';
+}
+window.tk91AbrirEnvio = function(){ if(fila.length) window.je87AbrirMsgAuto(fila[0]); };
+window.tk91ProxEnvio = function(c,pular){ if(pular) fila.shift(); proximoEnvio(!!c); };
+window.tk91FimEnvio = function(){ fila=[]; var b=document.getElementById('tk91-fila'); if(b) b.remove(); depois(); };
+
+function barra(){
+  var b=document.getElementById('tk91-acoes'); if(!b) return;
+  var n=selecionados().length, v=visiveis();
+  var all=document.getElementById('tk91-all'); if(all){ all.checked = v.length>0 && v.every(function(id){ return sel[id]; }); }
+  var c=document.getElementById('tk91-n'); if(c) c.textContent = n? n+' selecionada(s)' : 'Nenhuma selecionada';
+  b.querySelectorAll('button[data-a]').forEach(function(x){ x.disabled=!n; x.style.opacity=n?1:.45; });
+}
+function montarBarra(){
+  var cont=document.getElementById('task-list-container'); if(!cont) return;
+  var bar=document.getElementById('tk91-barra');
+  if(!bar){
+    bar=document.createElement('div'); bar.id='tk91-barra';
+    bar.style.cssText='padding:12px 14px;border-bottom:1px solid var(--border,#2a3140);display:flex;flex-direction:column;gap:10px';
+    cont.parentNode.insertBefore(bar, cont);
+  }
+  var dias=cfg().diasRepetido;
+  bar.innerHTML =
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+      + TIPOS.map(function(t){ return '<button class="ftab'+(tipoF===t[0]?' on':'')+'" onclick="tk91Tipo(\''+t[0]+'\')">'+t[1]+' <span class="task-counter">'+contarTipo(t[0])+'</span></button>'; }).join('')
+      + '<input id="tk91-busca" placeholder="🔎 Buscar aluno ou tarefa" value="'+esc(busca)+'" oninput="tk91Busca(this.value)" style="flex:1;min-width:160px;height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--border2,#334);background:var(--bg3,transparent);color:inherit">'
+    +'</div>'
+    +'<div id="tk91-acoes" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+      + '<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" id="tk91-all" onchange="tk91SelTodos(this.checked)" style="width:17px;height:17px"> Selecionar todas</label>'
+      + '<span id="tk91-n" style="font-size:12px;color:var(--txt3);margin-right:6px"></span>'
+      + '<button class="btn btn-sm btn-primary" data-a onclick="tk91Acao(\'concluir\')">✅ Concluir / Resolver</button>'
+      + '<button class="btn btn-sm" data-a onclick="tk91Acao(\'enviar\')">📤 Enviar WhatsApp</button>'
+      + '<button class="btn btn-sm" data-a onclick="tk91Acao(\'reabrir\')">↩️ Reabrir</button>'
+      + '<button class="btn btn-sm" data-a onclick="tk91Acao(\'apagar\')" style="color:var(--red)">🗑️ Apagar</button>'
+      + '<span style="flex:1"></span>'
+      + '<label class="btn btn-sm" style="cursor:pointer" title="Arquivo teamje-prime-treinos gerado pelo Claude">🔄 Treinos do Prime<input type="file" accept=".json" style="display:none" onchange="tk91LerTreinos(this)"></label>'
+      + '<label style="font-size:12px;color:var(--txt3)">Treino repetido após <input type="number" min="7" max="120" value="'+dias+'" onchange="tk91Dias(this.value)" style="width:52px;height:28px;border-radius:6px;border:1px solid var(--border2,#334);background:transparent;color:inherit;text-align:center"> dias</label>'
+    +'</div>';
+  barra();
+}
+window.tk91Dias = function(v){ var c=cfg(); c.diasRepetido=Math.max(7,Math.min(120,parseInt(v)||30)); lsSet('tk91_cfg',c); sincronizar(); window.renderTaskPage(); };
+
+function passaBusca(t){
+  if(!busca) return true; var s=alunoPorId(t.studentId);
+  return norm(t.titulo+' '+(t.obs||'')+' '+(s?s.nome:'')).indexOf(norm(busca))>-1;
+}
+function contarTipo(tp){ return (window.tasks||[]).filter(function(t){ return !t.done && !t.apagada && (tp==='todos'||tipoDe(t)===tp); }).length; }
+
+if(HAS_DOM){
+  var _gf = window.getFilteredTasks;
+  window.getFilteredTasks = function(){
+    return _gf.apply(this,arguments).filter(function(t){ return !t.apagada && (tipoF==='todos'||tipoDe(t)===tipoF) && passaBusca(t); });
+  };
+  var _row = window.buildTaskRow;
+  window.buildTaskRow = function(t, showDel){
+    var h=_row(t, showDel);
+    var ck='<input type="checkbox" class="tk91-ck" '+(sel[t.id]?'checked ':'')+'onclick="event.stopPropagation()" onchange="tk91Sel('+t.id+',this.checked)" style="width:17px;height:17px;flex-shrink:0;margin-right:10px;cursor:pointer" title="Selecionar">';
+    var i=h.indexOf('>'); if(i>-1) h=h.slice(0,i+1)+ck+h.slice(i+1);
+    if(t.cat==='treino' && t.studentId && !t.auto91){ var s=alunoPorId(t.studentId); if(s){ var u=s.ultimo_treino_app?'Último treino no app: '+br(s.ultimo_treino_app):'Nunca treinou no app';
+      h=h.replace('<div class="task-meta">','<div class="task-meta"><span style="font-size:11px;color:var(--txt3)">'+esc(u)+'</span>'); } }
+    return h;
+  };
+  var _del = window.deleteTask;
+  window.deleteTask = function(id){ var t=achar(id); if(t && ehAuto(t)){ t.done=true; t.apagada=true; t._u=Date.now(); depois('Tarefa apagada. Ela só volta se a situação mudar.'); return; } return _del.apply(this,arguments); };
+  var _rtp = window.renderTaskPage;
+  window.renderTaskPage = function(){
+    try{ if(window.__je87) window.__je87.syncAutoTasks(); sincronizar(); }catch(e){ console.log('[v91]',e); }
+    var r=_rtp.apply(this,arguments);
+    try{ montarBarra(); }catch(e){ console.log('[v91]',e); }
+    return r;
+  };
+  var _uk = window.updateKpis;
+  window.updateKpis = function(){ var r=_uk.apply(this,arguments); try{ sincronizar(); badgeAlertas(); updateTaskBadge(); }catch(e){} return r; };
+}
+
+// ── 4) Alertas: seleção, resolver, filtros ──────────────────────
+var alF='todos', alSel={};
+function resolvidos(){ return lsGet('al91_resolvidos',{}); }
+function listaAlertas(){
+  var a = window.__je87 ? window.__je87.alertasLista() : {vence:[],vencido:[],treino:[],app:[]};
+  var out=[], dias=cfg().diasRepetido, R=resolvidos();
+  function add(tipo,r,ref){ var k=tipo+':'+r.s.id; out.push({k:k,tipo:tipo,s:r.s,txt:r.txt,dias:r.dias,ref:String(ref||''),res:R[k]===String(ref||'')}); }
+  a.vence.forEach(function(r){ add('vence',r,r.s.vencimento); });
+  a.vencido.forEach(function(r){ add('vencido',r,r.s.vencimento); });
+  a.treino.forEach(function(r){ add('treino',r,r.s.treino_fim); });
+  a.app.forEach(function(r){ add('app',r,r.s.ultimo_treino_app||'nunca'); });
+  var ja={}; out.forEach(function(x){ if(x.tipo==='treino') ja[x.s.id]=1; });
+  (window.students||[]).forEach(function(s){
+    if(!ativo(s) || !s.pc_treino || ja[s.id]) return; var pt=s.pc_treino;
+    if(pt.sem && !pt.fim) add('semtreino',{s:s,dias:-9999,txt:'Aluno ativo sem treino montado no Prime'},'sem:'+pt.em);
+    else if(!pt.sem && pt.atu && dDesde(pt.atu)>=dias) add('repetido',{s:s,dias:-dDesde(pt.atu),txt:'Mesmo treino desde '+br(pt.atu)+' (há '+dDesde(pt.atu)+'d)'+(s.ultimo_treino_app?' · último treino '+br(s.ultimo_treino_app):'')},pt.atu);
+  });
+  return out;
+}
+var AL_SEC=[['vencido','🔴 Plano vencido e não renovado','exp','Vencido'],['vence','🟡 Plano vence em até 7 dias','exw','Vencendo'],
+  ['semtreino','🚫 Aluno sem treino','exp','Sem treino'],['treino','🏋️ Treino vencido há mais de 7 dias','exp','Treino'],
+  ['repetido','🔁 Treino repetido (sem trocar)','exw','Repetido'],['app','📵 Sem treinar no app há mais de 14 dias','exw','App']];
+function badgeAlertas(){
+  var nb=document.getElementById('nb-alertas'); if(!nb) return;
+  var n=listaAlertas().filter(function(x){ return !x.res; }).length;
+  nb.textContent=n; nb.style.background=n>0?'var(--red)':'var(--border2)'; nb.style.color=n>0?'#fff':'var(--txt2)';
+}
+window.tk91AlF = function(f){ alF=f; alSel={}; renderAlertas(); };
+window.tk91AlSel = function(k,on){ if(on) alSel[k]=1; else delete alSel[k]; alBarra(); };
+window.tk91AlTodos = function(on){ document.querySelectorAll('#alertas-list .tk91-alck').forEach(function(c){ c.checked=!!on; if(on) alSel[c.dataset.k]=1; else delete alSel[c.dataset.k]; }); alBarra(); };
+function alBarra(){ var n=Object.keys(alSel).length, c=document.getElementById('tk91-aln'); if(c) c.textContent=n?n+' selecionado(s)':'Nenhum selecionado';
+  document.querySelectorAll('#tk91-albar button[data-a]').forEach(function(x){ x.disabled=!n; x.style.opacity=n?1:.45; }); }
+window.tk91AlAcao = function(acao){
+  var L=listaAlertas(), ks=Object.keys(alSel), R=resolvidos(), n=0;
+  if(!ks.length){ toast('Selecione pelo menos um alerta','error'); return; }
+  L.forEach(function(x){
+    if(!alSel[x.k]) return; n++;
+    if(acao==='resolver') R[x.k]=x.ref;
+    else if(acao==='reabrir') delete R[x.k];
+    else if(acao==='tarefa'){
+      var sec=AL_SEC.filter(function(s){ return s[0]===x.tipo; })[0];
+      tasks.push({id:nextTaskId++,titulo:(sec?sec[3]:'Alerta')+' — '+x.s.nome,cat:(x.tipo==='vence'||x.tipo==='vencido')?'cobrar':(x.tipo==='app'?'mensagem':'treino'),
+        data:hoje(),studentId:x.s.id,obs:x.txt,done:false,createdAt:hoje()});
+    }
+  });
+  lsSet('al91_resolvidos',R); alSel={}; salvar();
+  try{ if(window.__jeSync && window.__jeSync.syncNow) window.__jeSync.syncNow(); }catch(e){}
+  renderAlertas(); badgeAlertas(); try{ updateTaskBadge(); }catch(e){}
+  toast(acao==='resolver'?'✅ '+n+' alerta(s) resolvido(s). Voltam sozinhos se a situação mudar.':acao==='tarefa'?'📌 '+n+' tarefa(s) criada(s)':n+' alerta(s) reaberto(s)');
+};
+function renderAlertas(){
+  var list=document.getElementById('alertas-list'); if(!list) return;
+  var L=listaAlertas(), ab=L.filter(function(x){ return !x.res; });
+  var cnt=document.getElementById('alertas-count'); if(cnt) cnt.textContent=ab.length;
+  var cdt=list.parentNode && list.parentNode.querySelector('.cdt'); if(cdt) cdt.innerHTML='<div class="cdd"></div>Alertas importantes';
+  var vis=L.filter(function(x){ return alF==='resolvidos'? x.res : (!x.res && (alF==='todos'||x.tipo===alF)); });
+  var h='<div id="tk91-albar" style="padding:12px 14px;border-bottom:1px solid var(--border,#2a3140);display:flex;flex-direction:column;gap:10px">'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
+    +[['todos','Todos',ab.length]].concat(AL_SEC.map(function(s){ return [s[0],s[1].split(' ')[0]+' '+s[3],ab.filter(function(x){ return x.tipo===s[0]; }).length]; })).concat([['resolvidos','✅ Resolvidos',L.length-ab.length]])
+      .map(function(f){ return '<button class="ftab'+(alF===f[0]?' on':'')+'" onclick="tk91AlF(\''+f[0]+'\')">'+f[1]+' <span class="task-counter">'+f[2]+'</span></button>'; }).join('')
+    +'</div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+    +'<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer"><input type="checkbox" onchange="tk91AlTodos(this.checked)" style="width:17px;height:17px"> Selecionar todos</label>'
+    +'<span id="tk91-aln" style="font-size:12px;color:var(--txt3);margin-right:6px"></span>'
+    +(alF==='resolvidos'
+      ? '<button class="btn btn-sm" data-a onclick="tk91AlAcao(\'reabrir\')">↩️ Reabrir</button>'
+      : '<button class="btn btn-sm btn-primary" data-a onclick="tk91AlAcao(\'resolver\')">✅ Resolver</button><button class="btn btn-sm" data-a onclick="tk91AlAcao(\'tarefa\')">📌 Virar tarefa</button><button class="btn btn-sm" data-a onclick="tk91AlAcao(\'resolver\')" style="color:var(--red)">🗑️ Apagar</button>')
+    +'</div></div>';
+  AL_SEC.forEach(function(sc){
+    var arr=vis.filter(function(x){ return x.tipo===sc[0]; }).sort(function(a,b){ return a.dias-b.dias; }); if(!arr.length) return;
+    h+='<div style="padding:12px 16px 6px;font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--txt3)">'+sc[1]+' <span class="task-counter">'+arr.length+'</span></div>';
+    arr.forEach(function(r,i){
+      var ini=(r.s.nome||'').split(' ').slice(0,2).map(function(n){ return n[0]; }).join('');
+      var cor=(typeof COLORS!=='undefined')?COLORS[i%COLORS.length]:'var(--blue)';
+      var btn=(sc[0]==='vence'||sc[0]==='vencido')?'<button class="renovar-btn" style="margin-left:8px;flex-shrink:0" onclick="event.stopPropagation();je87AbrirPlano('+r.s.id+')">🔄 Renovar</button>':'';
+      h+='<div class="ai" style="cursor:pointer" onclick="viewStudent('+r.s.id+')">'
+        +'<input type="checkbox" class="tk91-alck" data-k="'+esc(r.k)+'" '+(alSel[r.k]?'checked ':'')+'onclick="event.stopPropagation()" onchange="tk91AlSel(this.dataset.k,this.checked)" style="width:17px;height:17px;flex-shrink:0;margin-right:10px;cursor:pointer">'
+        +'<div class="aav" style="background:'+cor+'">'+esc(ini)+'</div>'
+        +'<div style="flex:1;min-width:0"><div class="anm">'+esc(r.s.nome)+'</div><div class="adt">'+esc(r.txt)+'</div></div>'
+        +'<span class="abg '+sc[2]+'">'+sc[3]+'</span>'+btn+'</div>';
+    });
+  });
+  if(!vis.length) h+='<div style="padding:32px;text-align:center;color:var(--txt3);font-size:14px;">'+(alF==='resolvidos'?'Nenhum alerta resolvido.':'✅ Nenhum alerta aqui no momento!')+'</div>';
+  list.innerHTML=h; alBarra();
+}
+if(HAS_DOM){
+  var _ra = window.renderAlertasPage;
+  window.renderAlertasPage = function(){ if(window.ALERTAS_LEGADOS_ATIVOS) return _ra.apply(this,arguments); renderAlertas(); };
+  window.addEventListener('load', function(){ setTimeout(function(){ try{ sincronizar(); badgeAlertas(); updateTaskBadge(); }catch(e){} }, 1500); });
+}
+function renderTudo(){ try{ window.renderTaskPage(); }catch(e){} try{ renderAlertas(); badgeAlertas(); }catch(e){} }
+
+window.__tk91 = {aplicarTreinos:aplicarTreinos,sincronizar:sincronizar,listaAlertas:listaAlertas,tipoDe:tipoDe,cfg:cfg};
+})();
 </script>
 </body>
 </html>

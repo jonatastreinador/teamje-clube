@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v90-1`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v91-1`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -69,6 +69,13 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - `c89AjustarPrecos`: cruza Pix recebidos × alunos, grava `s.pagamentos` e ajusta o valor do plano (`precoFonte:'extrato'`) sem mexer em preço personalizado posto à mão.
    - Aba Plano: opção "✏️ Plano personalizado (nome e valor livres)".
 9. **v90** (`bk90`) — cópias de segurança automáticas na nuvem: 1 por dia da semana + 1 por mês (`teamje_records`, kind `kv`, rid `bk:dia-…`/`bk:mes-AAAA-MM`, ignoradas pela sincronização). Configurações → "Cópias de segurança" para baixar/restaurar (guarda "antes da restauração"). Nunca grava cópia com menos de 5 alunos.
+
+10. **v91** (`tk91`) — Tarefas e Alertas:
+   - Caixa de seleção em cada linha, "Selecionar todas", e ações em massa: Concluir/Resolver, Enviar WhatsApp (fila um por um), Reabrir, Apagar. Tarefa automática apagada fica `apagada:true` (escondida) e só volta quando a situação muda.
+   - Filtros por tipo (Treinos, Envios, Renovações, Manuais) e busca.
+   - Treinos do Prime: arquivo `teamje-prime-treinos` (`c:{consultancy_id:{fim,atu,ult,sem}}`) gerado pelo Claude com o conector → `s.pc_treino`, `treino_fim`, `ultimo_treino_app`, `status_treino`. Botão "🔄 Treinos do Prime" na aba Tarefas ou `tk91AplicarTreinos(obj)`.
+   - Tarefa automática nova `auto91:'treino-repetido'` (treino sem trocar há N dias, padrão 30, `localStorage.tk91_cfg`), id `1e9+id*10+5`; não duplica com treino-vencer/montar-treino.
+   - Alertas com seleção, Resolver/Apagar (some até a situação mudar, `localStorage.al91_resolvidos`), Virar tarefa, e filtros; tipos novos "Sem treino" e "Treino repetido".
 
 ## Regras de trabalho combinadas com o Jonatas
 - **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.
