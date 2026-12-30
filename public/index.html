@@ -19567,5 +19567,60 @@ window.addEventListener('load',function(){ setTimeout(function(){ try{ montarAba
 window.__fb92={aplicar:aplicar,alertas:alertas,ruim:ruim,render:render};
 })();
 </script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v93 — Atualização automática do sistema em todos os aparelhos
+// Se o app ficou aberto (PC ou celular) e saiu versão nova, ele recarrega
+// sozinho (sem perder nada: os dados ficam no aparelho e na nuvem).
+// Também redesenha Feedbacks/Alertas quando chegam dados novos da nuvem.
+// ═══════════════════════════════════════════════════════════════
+(function(){
+if(typeof document==='undefined') return;
+var APP_VER='teamje-v93-1';
+window.TEAMJE_VERSAO=APP_VER;
+function digitando(){ var a=document.activeElement; return a && (a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable) && a.value!==''; }
+function aviso(){
+  if(document.getElementById('up93')) return;
+  var d=document.createElement('div'); d.id='up93';
+  d.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#2563eb;color:#fff;text-align:center;padding:10px;font:600 14px Inter,system-ui,sans-serif';
+  d.innerHTML='🔄 Saiu uma versão nova do sistema. <button style="margin-left:8px;background:#fff;color:#2563eb;border:0;border-radius:8px;padding:5px 12px;font-weight:700;cursor:pointer" onclick="up93Atualizar()">Atualizar agora</button>';
+  document.body.appendChild(d);
+}
+window.up93Atualizar=function(){
+  try{ if(typeof JE_save==='function') JE_save(); }catch(e){}
+  try{ if(navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(function(rs){ rs.forEach(function(r){ r.update(); }); }); }catch(e){}
+  setTimeout(function(){ location.reload(); },400);
+};
+var ja=false;
+async function checar(){
+  try{
+    var t=await (await fetch('/sw.js?v='+Date.now(),{cache:'no-store'})).text();
+    var m=t.match(/VERSION\s*=\s*'([^']+)'/); if(!m) return;
+    if(m[1]!==APP_VER && !ja){
+      ja=true;
+      if(!digitando()){ var b=window.__jeSync; try{ if(b&&b.syncNow) await b.syncNow(); }catch(e){} window.up93Atualizar(); }
+      else aviso();
+    }
+  }catch(e){}
+}
+setTimeout(checar, 8000);
+setInterval(checar, 3*60*1000);
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible') checar(); });
+
+// dados novos da nuvem → redesenha a tela aberta
+var ult={};
+setInterval(function(){
+  ['fb92_prime','fb92_ok','al91_resolvidos'].forEach(function(k){
+    var v=localStorage.getItem(k)||''; if(ult[k]===undefined){ ult[k]=v; return; }
+    if(v!==ult[k]){ ult[k]=v;
+      try{ var p=document.querySelector('.page-section.active'); var id=p&&p.id;
+        if(id==='page-feedbacks' && window.__fb92) window.__fb92.render();
+        if(id==='page-alertas' && window.renderAlertasPage) window.renderAlertasPage();
+      }catch(e){}
+    }
+  });
+}, 8000);
+})();
+</script>
 </body>
 </html>
