@@ -17411,8 +17411,9 @@ function scan(){
 // ── Push ────────────────────────────────────────────────────
 async function push(){
   var sc = scan(), n=0;
-  if(sc.gone.length >= 5 && sc.gone.length > 0.3*Object.keys(meta.h).length){
-    var ok = (typeof confirm==='function') ? confirm('Foram apagados '+sc.gone.length+' registros neste aparelho. Apagar também na nuvem e nos outros aparelhos? (A nuvem guarda uma cópia.)') : false;
+  var goneAlunos = sc.gone.filter(function(k){ return k.indexOf('student|')===0; }).length; // v92: apagar 3+ alunos sempre pergunta
+  if((sc.gone.length >= 5 && sc.gone.length > 0.3*Object.keys(meta.h).length) || goneAlunos >= 3){
+    var ok = (typeof confirm==='function') ? confirm((goneAlunos?'Este aparelho está sem '+goneAlunos+' aluno(s) que estão na nuvem.\n\n':'')+'Foram apagados '+sc.gone.length+' registros neste aparelho. Apagar também na nuvem e nos outros aparelhos? (A nuvem guarda uma cópia.)') : false;
     if(!ok){ sc.gone.forEach(function(k){ delete meta.h[k]; }); sc.gone=[]; /* não propaga */ }
   }
   var rows=[], skipped=0;
@@ -18971,7 +18972,13 @@ async function copiaAutomatica(forcar){
   try{
     if(!forcar && localStorage.getItem('bk90_ultimo')===hoje()) return;
     var cp=montarCopia(); if(!cp || cp.alunos<5) return;           // nunca guarda uma cópia vazia por cima de uma boa
-    var d=new Date(); await salvarNuvem('bk:dia-'+DIAS[d.getDay()], cp); await salvarNuvem('bk:mes-'+d.getFullYear()+'-'+pad(d.getMonth()+1), cp);
+    var d=new Date(), slots=['bk:dia-'+DIAS[d.getDay()], 'bk:mes-'+d.getFullYear()+'-'+pad(d.getMonth()+1)], ant={};
+    try{ (await listar()||[]).forEach(function(x){ ant[x.rid]=+x.alunos||0; }); }catch(e){}
+    for(var i=0;i<slots.length;i++){
+      // v92: se o número de alunos caiu muito, não troca a cópia boa por uma pior
+      if(ant[slots[i]] && cp.alunos < ant[slots[i]]*0.85){ await salvarNuvem('bk:queda-'+hoje(), cp); toast('⚠️ Este aparelho tem menos alunos ('+cp.alunos+') que a última cópia ('+ant[slots[i]]+'). A cópia boa foi mantida.','error'); continue; }
+      await salvarNuvem(slots[i], cp);
+    }
     localStorage.setItem('bk90_ultimo',hoje()); renderCard();
     if(forcar) toast('Cópia de segurança guardada na nuvem ✅');
   }catch(e){ if(forcar) toast((e&&e.message)||'Não consegui guardar a cópia','error'); }

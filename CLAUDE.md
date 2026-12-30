@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v92-1`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v92-2`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -27,7 +27,8 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - Proteções importantes (não remover):
   - A sync só começa depois que `initApp` carregou os dados (`loaded`).
   - Um aparelho que perdeu dados baixa tudo de novo.
-  - Apagar muitos registros pede confirmação.
+  - Apagar muitos registros pede confirmação; apagar 3 ou mais alunos sempre pergunta (v92).
+  - Cópia de segurança automática não troca uma cópia boa por outra com menos de 85% dos alunos (guarda em `bk:queda-AAAA-MM-DD`).
   - Os ids das tarefas automáticas são fixos: `1e9 + idAluno*10 + tipo`.
 - **Atenção:** o conector Supabase do Claude passou a apontar para outra conta (projeto acai-mais-expresso). Para mexer no banco do teamje-clube, é preciso reconectar a conta certa.
 - Tabelas antigas do banco (`usuarios`, `alunos`, `financeiro`, `je_*` etc.) **estão sem RLS**; ninguém mexeu nelas. Estão quase vazias. Protegê-las é uma melhoria pendente.
