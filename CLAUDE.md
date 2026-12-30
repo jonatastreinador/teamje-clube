@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v88-1`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v90-1`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.
@@ -62,6 +62,13 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
    - **Atualizar do PrimeCoaching**: importa um arquivo `teamje-prime-AAAA-MM-DD.json` (`tipo: teamje-prime-snapshot`) gerado pelo Claude com o conector PrimeCoaching. Casa por consultoria → e-mail → WhatsApp → nome (e nome parecido único), atualiza situação/plano/vencimento (mantém preço personalizado), adiciona quem falta, nunca apaga; opção de marcar como inativo quem não está ativo no Prime. Campo `s.pc_situacao` = ativo|pausado|finalizado|fora.
    - **Importar conversas do WhatsApp**: lê conversas exportadas (.txt Android / .zip iPhone, JSZip do cdnjs) no navegador, ignora grupos e alunos ativos, classifica etapa (padrões `WPP_PATTERNS` + "perdido") e temperatura (quente/morno/frio), marca "esperando sua resposta" e ex-aluno, com prévia antes de gravar. Filtros de temperatura no Funil.
    - Dados pessoais dos clientes **nunca** vão para o repositório (o site é público): o arquivo do Prime é entregue ao Jonatas e importado por ele.
+
+8. **v89** (`crm89`):
+   - CRM → aba **Contatos do WhatsApp** (`localStorage.crm88_contatos`, sincroniza via `KV_LS`): tipo (possível cliente, ex-aluno, aluno, pessoal, empresa, equipe), última conversa, botão "+ Lead". `c89GravarContatos(itens)` grava e cria leads de quem falta.
+   - Financeiro → **Extrato do banco** (`localStorage.crm88_extrato`, sincroniza): importa .xlsx/.csv (Data, Hora, Tipo, Nome, Detalhe, Valor — formato InfinitePay); resumo mensal, pagamentos de alunos, transações.
+   - `c89AjustarPrecos`: cruza Pix recebidos × alunos, grava `s.pagamentos` e ajusta o valor do plano (`precoFonte:'extrato'`) sem mexer em preço personalizado posto à mão.
+   - Aba Plano: opção "✏️ Plano personalizado (nome e valor livres)".
+9. **v90** (`bk90`) — cópias de segurança automáticas na nuvem: 1 por dia da semana + 1 por mês (`teamje_records`, kind `kv`, rid `bk:dia-…`/`bk:mes-AAAA-MM`, ignoradas pela sincronização). Configurações → "Cópias de segurança" para baixar/restaurar (guarda "antes da restauração"). Nunca grava cópia com menos de 5 alunos.
 
 ## Regras de trabalho combinadas com o Jonatas
 - **Só acrescentar.** Não refatorar nem remover o que funciona. Preferir wrappers sobre as funções existentes, em `<script>` novo, a reescrever o código original.

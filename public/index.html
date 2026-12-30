@@ -18937,5 +18937,103 @@ window.__c89={acharAlunoPorNome:acharAlunoPorNome,pagamentos:pagamentos,categori
 })();
 
 </script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// v90 — Cópias de segurança automáticas na nuvem
+//  • 1 cópia por dia da semana (7 dias) + 1 por mês, guardadas na sua conta da nuvem (Supabase)
+//  • Configurações → "Cópias de segurança": ver, baixar e restaurar
+//  • As cópias ficam em teamje_records (kind 'kv', rid 'bk:...'); a sincronização ignora esses registros.
+// ═══════════════════════════════════════════════════════════════
+(function(){
+'use strict';
+var EXTRA=['crm88_contatos','crm88_extrato','je_fb_questionarios','je_fb_perguntas','je_fb_respostas','je_fb_lembretes_cfg','je_bday_cfg'];
+function $(id){ return document.getElementById(id); }
+function pad(n){ return (n<10?'0':'')+n; }
+function hoje(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function toast(m,t){ try{ showToast(m,t||'success'); }catch(e){} }
+function fmt(iso){ try{ return new Date(iso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return iso; } }
+async function sessao(){
+  var c=(typeof getSupabaseClient==='function')?getSupabaseClient():null; if(!c) return null;
+  var r=await c.auth.getSession(); var s=r&&r.data&&r.data.session; return s?{c:c,s:s}:null;
+}
+function montarCopia(){
+  var st=JSON.parse(localStorage.getItem(typeof LS_KEY!=='undefined'?LS_KEY:'jeclube_v1')||'null'); if(!st||!Array.isArray(st.students)) return null;
+  var extra={}; EXTRA.forEach(function(k){ var v=localStorage.getItem(k); if(v!=null) extra[k]=v; });
+  return {v:1,criadoEm:new Date().toISOString(),alunos:st.students.length,leads:(st.leads||[]).length,estado:st,extra:extra};
+}
+async function salvarNuvem(rid, copia){
+  var x=await sessao(); if(!x) throw new Error('Entre na nuvem (Configurações → Sincronização) para guardar cópias');
+  var r=await x.c.from('teamje_records').upsert([{user_id:x.s.user.id,kind:'kv',rid:rid,data:copia,deleted:false}],{onConflict:'user_id,kind,rid'});
+  if(r.error) throw r.error;
+}
+var DIAS=['domingo','segunda','terca','quarta','quinta','sexta','sabado'];
+async function copiaAutomatica(forcar){
+  try{
+    if(!forcar && localStorage.getItem('bk90_ultimo')===hoje()) return;
+    var cp=montarCopia(); if(!cp || cp.alunos<5) return;           // nunca guarda uma cópia vazia por cima de uma boa
+    var d=new Date(); await salvarNuvem('bk:dia-'+DIAS[d.getDay()], cp); await salvarNuvem('bk:mes-'+d.getFullYear()+'-'+pad(d.getMonth()+1), cp);
+    localStorage.setItem('bk90_ultimo',hoje()); renderCard();
+    if(forcar) toast('Cópia de segurança guardada na nuvem ✅');
+  }catch(e){ if(forcar) toast((e&&e.message)||'Não consegui guardar a cópia','error'); }
+}
+async function listar(){
+  var x=await sessao(); if(!x) return null;
+  var r=await x.c.from('teamje_records').select('rid,updated_at,data->criadoEm,data->alunos,data->leads').eq('user_id',x.s.user.id).eq('kind','kv').like('rid','bk:%').order('updated_at',{ascending:false});
+  if(r.error) throw r.error; return r.data||[];
+}
+async function baixar(rid){
+  var x=await sessao(); if(!x) return null;
+  var r=await x.c.from('teamje_records').select('data').eq('user_id',x.s.user.id).eq('kind','kv').eq('rid',rid).single();
+  if(r.error) throw r.error; return r.data.data;
+}
+window.bk90Agora=function(){ copiaAutomatica(true); };
+window.bk90Baixar=async function(rid){
+  try{ var cp=await baixar(rid); var b=new Blob([JSON.stringify(cp.estado)],{type:'application/json'}); var a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='teamje-copia-'+rid.replace('bk:','')+'.json'; document.body.appendChild(a); a.click(); a.remove(); }
+  catch(e){ toast('Não consegui baixar a cópia','error'); }
+};
+window.bk90Restaurar=async function(rid){
+  try{
+    var cp=await baixar(rid); if(!cp||!cp.estado||!Array.isArray(cp.estado.students)) throw new Error('Cópia inválida');
+    if(!confirm('Restaurar a cópia de '+fmt(cp.criadoEm)+' ('+cp.alunos+' alunos)?\n\nOs dados atuais serão trocados por essa cópia em todos os aparelhos. Antes disso eu guardo uma cópia do estado atual como "antes da restauração".')) return;
+    var atual=montarCopia(); if(atual) await salvarNuvem('bk:antes-da-restauracao', atual);
+    localStorage.setItem(typeof LS_KEY!=='undefined'?LS_KEY:'jeclube_v1', JSON.stringify(cp.estado));
+    Object.keys(cp.extra||{}).forEach(function(k){ localStorage.setItem(k, cp.extra[k]); });
+    JE_load(); JE_save();
+    try{ updateKpis(); renderDashStudents(); renderList(); }catch(e){}
+    toast('Cópia restaurada: '+cp.alunos+' alunos ✅'); renderCard();
+  }catch(e){ toast((e&&e.message)||'Não consegui restaurar','error'); }
+};
+function nomeCopia(rid){
+  var r=rid.replace('bk:','');
+  if(r.indexOf('dia-')===0) return 'Diária · '+r.slice(4).replace('terca','terça').replace('sabado','sábado');
+  if(r.indexOf('mes-')===0){ var p=r.slice(4).split('-'); return 'Mensal · '+['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][+p[1]-1]+'/'+p[0]; }
+  if(r==='antes-da-restauracao') return 'Antes da última restauração';
+  return r;
+}
+async function renderCard(){
+  var body=$('bk90-body'); if(!body) return;
+  var l; try{ l=await listar(); }catch(e){ l=null; }
+  if(l===null){ body.innerHTML='<div style="font-size:13px;color:var(--txt2)">Entre na nuvem em <b>Sincronização</b> para ativar as cópias automáticas.</div>'; return; }
+  body.innerHTML='<div style="font-size:12.5px;color:var(--txt2);margin-bottom:10px;line-height:1.6">O sistema guarda sozinho <b>uma cópia por dia</b> (os últimos 7 dias) e <b>uma por mês</b> na sua nuvem. Se algo der errado, é só restaurar.</div>'
+   +'<button class="btn btn-secondary btn-sm" onclick="bk90Agora()" style="margin-bottom:10px">💾 Guardar uma cópia agora</button>'
+   +(l.length? '<div style="display:flex;flex-direction:column;gap:6px">'+l.map(function(x){ return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:12.5px"><div style="flex:1;min-width:160px"><b>'+nomeCopia(x.rid)+'</b><div style="color:var(--txt3);font-size:11px">'+fmt(x.criadoEm||x.updated_at)+' · '+(x.alunos||0)+' alunos · '+(x.leads||0)+' leads</div></div><button class="btn btn-secondary btn-sm" onclick="bk90Baixar(\''+x.rid+'\')">Baixar</button><button class="btn btn-secondary btn-sm" onclick="bk90Restaurar(\''+x.rid+'\')">Restaurar</button></div>'; }).join('')+'</div>'
+     : '<div style="font-size:12px;color:var(--txt3)">Nenhuma cópia ainda — a primeira é feita automaticamente.</div>');
+}
+function montar(){
+  var anchor=$('sync87-card'); if(!anchor || $('bk90-card')) return;
+  var c=document.createElement('div'); c.id='bk90-card'; c.className=anchor.className; c.setAttribute('style',anchor.getAttribute('style')||'');
+  c.innerHTML='<div style="font-weight:800;font-size:15px;margin-bottom:8px">🛡️ Cópias de segurança</div><div id="bk90-body"></div>';
+  anchor.parentNode.insertBefore(c, anchor.nextSibling); renderCard();
+}
+var orc=window.renderConfigPage;
+if(typeof orc==='function') window.renderConfigPage=function(){ var r=orc.apply(this,arguments); setTimeout(montar,50); return r; };
+// cópia automática: alguns segundos depois de abrir o sistema e a cada 6 horas
+var oi=window.initApp;
+if(typeof oi==='function') window.initApp=function(){ var r=oi.apply(this,arguments); setTimeout(function(){ copiaAutomatica(false); },20000); return r; };
+setInterval(function(){ copiaAutomatica(false); }, 6*3600*1000);
+window.__bk90={montarCopia:montarCopia,copiaAutomatica:copiaAutomatica,listar:listar};
+})();
+
+</script>
 </body>
 </html>
