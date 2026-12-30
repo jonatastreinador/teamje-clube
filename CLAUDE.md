@@ -6,7 +6,7 @@ Sistema de gestão da consultoria online do Jonatas ("O Treinador das Mulheres",
 - **Um arquivo só:** `public/index.html` (~18 mil linhas), com HTML + CSS + JS puro, sem framework e sem build. Deploy automático na **Vercel** a cada push na `main` (GitHub `jonatastreinador/teamje-clube`). Endereços: `teamje-clube.vercel.app` (principal), `teamje-clube-gies.vercel.app` e `teamje-clube-g8qp.vercel.app` (mesmo repositório).
 - `api/anthropic.js`: função serverless que chama a API da Anthropic com a variável de ambiente `ANTHROPIC_API_KEY` da Vercel.
 - `vercel.json`: `outputDirectory: public` e rewrite de tudo para `index.html`. Arquivos estáticos e `/api` são servidos antes do rewrite.
-- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v91-1`) para o celular pegar a versão nova.
+- **PWA:** `public/manifest.webmanifest`, `public/sw.js` e `public/icons/`. O service worker busca o HTML na rede primeiro e nunca guarda `/api/*` nem o Supabase. **A cada mudança no index.html, aumente `VERSION` no `sw.js`** (hoje `teamje-v91-2`) para o celular pegar a versão nova.
 
 ## Dados
 - Ficam no `localStorage`, na chave `jeclube_v1`: `students, tasks, leads, nextId, nextTaskId, nextLeadId, PLAN_PRICES, WPP_TEMPLATES, sheetData, SHEET_YEAR, savedAt`. São gravados por `JE_save()` e lidos por `JE_load()`, que roda dentro de `initApp()`, depois do login.

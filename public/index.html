@@ -19270,11 +19270,20 @@ function listaAlertas(){
 var AL_SEC=[['vencido','🔴 Plano vencido e não renovado','exp','Vencido'],['vence','🟡 Plano vence em até 7 dias','exw','Vencendo'],
   ['semtreino','🚫 Aluno sem treino','exp','Sem treino'],['treino','🏋️ Treino vencido há mais de 7 dias','exp','Treino'],
   ['repetido','🔁 Treino repetido (sem trocar)','exw','Repetido'],['app','📵 Sem treinar no app há mais de 14 dias','exw','App']];
+var _alN=null, _alObs=null;
 function badgeAlertas(){
   var nb=document.getElementById('nb-alertas'); if(!nb) return;
-  var n=listaAlertas().filter(function(x){ return !x.res; }).length;
+  var n=listaAlertas().filter(function(x){ return !x.res; }).length; _alN=n;
+  if(!_alObs && window.MutationObserver){ // outros códigos antigos também escrevem neste número: mantém sempre o total certo
+    _alObs=new MutationObserver(function(){ if(_alN!==null && nb.textContent!==String(_alN)){ nb.textContent=_alN; nb.style.background=_alN>0?'var(--red)':'var(--border2)'; nb.style.color=_alN>0?'#fff':'var(--txt2)'; }
+      var c=document.getElementById('alertas-count'); if(c && _alN!==null && c.textContent!==String(_alN)) c.textContent=_alN; });
+    _alObs.observe(nb,{childList:true,characterData:true,subtree:true});
+    var c0=document.getElementById('alertas-count'); if(c0) _alObs.observe(c0,{childList:true,characterData:true,subtree:true});
+  }
+  var c1=document.getElementById('alertas-count'); if(c1) c1.textContent=n;
   nb.textContent=n; nb.style.background=n>0?'var(--red)':'var(--border2)'; nb.style.color=n>0?'#fff':'var(--txt2)';
 }
+setInterval(function(){ try{ if(document.visibilityState!=='hidden') badgeAlertas(); }catch(e){} }, 15000);
 window.tk91AlF = function(f){ alF=f; alSel={}; renderAlertas(); };
 window.tk91AlSel = function(k,on){ if(on) alSel[k]=1; else delete alSel[k]; alBarra(); };
 window.tk91AlTodos = function(on){ document.querySelectorAll('#alertas-list .tk91-alck').forEach(function(c){ c.checked=!!on; if(on) alSel[c.dataset.k]=1; else delete alSel[c.dataset.k]; }); alBarra(); };
